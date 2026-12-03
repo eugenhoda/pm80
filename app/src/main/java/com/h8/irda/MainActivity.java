@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
     private final ExecutorService networkWorker=Executors.newSingleThreadExecutor(); private long lookupGeneration=0;
     private UsbManager manager; private UsbDevice awaiting;
     private TextView status, result, diagnostic, info; private Button read, stop, save, open, logButton, rawButton;
-    private LinearLayout readPage,writePage,filesPage,settingsPage,matchPanel; private TextView clientText,pricePreview,settingsStatus; private EditText clientInput; private PriceEditor priceEditor; private List<PricePlan.Row> programming; private Spinner operators; private Button refreshMatch; private AuditStore store; private ServerTransfer.Config config; private ServerTransfer.Snapshot snapshot; private volatile AuditStore.Entry currentEntry; private long lastLog; private ProgressBar progress; private Spinner baud, mode; private LinearLayout root;
+    private LinearLayout readPage,writePage,filesPage,settingsPage,matchPanel; private TextView clientText,pricePreview,settingsStatus; private EditText clientInput; private PriceEditor priceEditor; private List<PricePlan.Row> programming; private Spinner operators; private Button refreshMatch; private AuditStore store; private ServerTransfer.Config config; private ServerTransfer.Snapshot snapshot; private volatile AuditStore.Entry currentEntry; private long lastLog; private boolean logUiQueued; private ProgressBar progress; private Spinner baud, mode; private LinearLayout root;
     private boolean busy=false, waiting=false; private volatile boolean cancelled=false; private volatile byte[] audit,rawBytes; private volatile Future<?> task;
     private final StringBuilder trace=new StringBuilder(); private byte[] pendingSave; private boolean destroyed=false;
     private final BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c, Intent i){
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
     private Button button(String title,boolean primary){Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextSize(16);b.setMinHeight(dp(52));b.setTextColor(primary?BG:WHITE);b.setBackground(shape(primary?GREEN:PANEL));return b;}
     private Spinner spinner(String[] values){Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);return s;}
     private LinearLayout page(LinearLayout parent){LinearLayout p=new LinearLayout(this);p.setOrientation(1);parent.addView(p,new LinearLayout.LayoutParams(-1,-2));return p;}
-    private void nav(int which){if(busy)return;LinearLayout[] ps={readPage,writePage,filesPage,settingsPage};for(int i=0;i<ps.length;i++)ps[i].setVisibility(i==which?View.VISIBLE:View.GONE);if(which==2)renderFiles();}
+    private void nav(int which){if(busy)return;LinearLayout[] ps={readPage,writePage,filesPage,settingsPage};for(int i=0;i<ps.length;i++)ps[i].setVisibility(i==which?View.VISIBLE:View.GONE);if(which==2)renderFiles();if(which==3){String tail;synchronized(trace){tail=trace.substring(Math.max(0,trace.length()-12000));}diagnostic.setText(tail.isEmpty()?"No communication yet.":tail);}}
     private void buildUI(){LinearLayout shell=new LinearLayout(this);shell.setOrientation(1);shell.setBackgroundColor(BG);setContentView(shell);LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(14),dp(8),dp(14),dp(8));ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.h8_logo);header.addView(logo,new LinearLayout.LayoutParams(dp(48),dp(48)));header.addView(text("IrDA Service",23,GREEN));shell.addView(header);ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(14),dp(10),dp(14),dp(16));scroll.addView(content);readPage=page(content);writePage=page(content);filesPage=page(content);settingsPage=page(content);root=readPage;
         info=text("",14,WHITE);info.setBackground(shape(PANEL));add(info);status=text("",15,GREEN);add(status);
         read=button("LEXO AUDITIN",true);read.setOnClickListener(v->choose());add(read);progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);progress.setVisibility(View.GONE);add(progress);
@@ -73,7 +73,19 @@ public class MainActivity extends Activity {
     private void refreshDevices(){if(destroyed)return;Map<String,UsbDevice> ds=manager.getDeviceList();StringBuilder s=new StringBuilder();for(UsbDevice d:ds.values())s.append(describe(d)).append('\n');info.setText(ds.isEmpty()?"No USB devices detected":s.toString().trim());if(!busy)setStatus(ds.isEmpty()?"Connect USB IrDA via OTG":"USB detected • press Read",!ds.isEmpty());}
     private void setStatus(String s,boolean ok){if(destroyed)return;status.setText(s);status.setTextColor(ok?GREEN:0xffffbc83);}
     private void setBusy(boolean b){if(destroyed)return;busy=b;read.setEnabled(!b);open.setEnabled(!b);save.setEnabled(!b&&audit!=null&&(currentEntry==null||!currentEntry.sent()));rawButton.setEnabled(!b&&rawBytes!=null);progress.setVisibility(b?View.VISIBLE:View.GONE);stop.setVisibility(b?View.VISIBLE:View.GONE);baud.setEnabled(!b);mode.setEnabled(!b);}
-    private void log(String s){synchronized(trace){trace.append(s).append('\n');if(trace.length()>300000)trace.delete(0,trace.length()-250000);}long now=SystemClock.elapsedRealtime();if(now-lastLog<150&&!s.startsWith("ERROR"))return;lastLog=now;runOnUiThread(()->{if(!destroyed){synchronized(trace){diagnostic.setText(trace.substring(Math.max(0,trace.length()-12000)));}}});}
+    private void log(String s){
+        synchronized(trace){
+            trace.append(s).append('\n');
+            if(trace.length()>300000)trace.delete(0,trace.length()-250000);
+            long now=SystemClock.elapsedRealtime();
+            if(logUiQueued||(!s.startsWith("ERROR")&&now-lastLog<500))return;
+            logUiQueued=true;lastLog=now;
+        }
+        runOnUiThread(()->{
+            String tail;synchronized(trace){tail=trace.substring(Math.max(0,trace.length()-12000));logUiQueued=false;}
+            if(!destroyed&&settingsPage.getVisibility()==View.VISIBLE)diagnostic.setText(tail);
+        });
+    }
     private void programPrices(List<PricePlan.Row> rows){
         if(busy)return;
         if(audit!=null&&currentEntry==null){Toast.makeText(this,"Ruaj auditin aktual para programimit",Toast.LENGTH_LONG).show();return;}

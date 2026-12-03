@@ -18,10 +18,10 @@ public final class Ddcmp {
     static byte[] control(int cmd,int r,int addr) { return crcAppend(bytes(5,cmd,0x40,r,0,addr)); }
     static byte[] frame(byte[] body,int r,int t,int addr,boolean last) { int n=body.length; return concat(crcAppend(bytes(0x81,n&255,0x40|(last?0x80:0)|(n>>>8),r,t,addr)),crcAppend(body)); }
     static boolean valid(byte[] b,int off,int n) { int c=crc(b,off,n);return u(b[off+n])==(c&255)&&u(b[off+n+1])==(c>>>8); }
-    static String hex(byte[] b,int max) { StringBuilder s=new StringBuilder();for(int i=0;i<Math.min(b.length,max);i++){int v=u(b[i]);s.append("0123456789ABCDEF".charAt(v>>>4)).append("0123456789ABCDEF".charAt(v&15)).append(' ');}if(b.length>max)s.append("…");return s.toString().trim(); }
+    static String hex(byte[] b,int max) { StringBuilder s=new StringBuilder();for(int i=0;i<Math.min(b.length,max);i++){int v=u(b[i]);s.append(HEX[v>>>4]).append(HEX[v&15]).append(' ');}if(b.length>max)s.append("…");return s.toString().trim(); }
     static int bcd(int x) { return ((x/10)<<4)|(x%10); }
     static byte[] who() { Calendar d=Calendar.getInstance(); return bytes(0x77,0xE0,0,0,0,0,0,bcd(d.get(Calendar.DAY_OF_MONTH)),bcd(d.get(Calendar.MONTH)+1),bcd(d.get(Calendar.YEAR)%100),bcd(d.get(Calendar.HOUR_OF_DAY)),bcd(d.get(Calendar.MINUTE)),bcd(d.get(Calendar.SECOND)),0,0,0x0B); }
-    private final Link link; private final Consumer<String> log; private final int addr; private int rx=0,tx=0; private byte[] pending=new byte[0];
+    private final Link link; private final Consumer<String> log; private final int addr; private int rx=0,tx=0; private byte[] pending=new byte[0]; private long lastRxLog=0; private int rxLogBytes=0; private static final char[] HEX="0123456789ABCDEF".toCharArray();
     public Ddcmp(Link l,int a,Consumer<String> logger) {link=l;addr=a;log=logger;}
     private static long now(){return System.nanoTime()/1000000;}
     private void send(byte[] b) throws IOException { if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Cancelled"); link.write(b);log.accept("TX "+hex(b,64)); }
@@ -39,7 +39,7 @@ public final class Ddcmp {
                 if(k!=5&&!valid(f,8,n)){log.accept("Bad data CRC");send(crcAppend(bytes(5,2,0x41,rx,0,addr)));continue;}
                 return new Frame(Arrays.copyOf(f,8),k==5?new byte[0]:Arrays.copyOfRange(f,8,8+n));
             }
-            int count=link.read(buf,(int)Math.max(1,Math.min(150,end-now()))); if(count>0){byte[] b=Arrays.copyOf(buf,count);log.accept("RX "+count+" bytes: "+hex(b,80));pending=concat(pending,b);if(pending.length>32768)throw new IOException("Frame buffer overflow");}
+            int count=link.read(buf,(int)Math.max(1,Math.min(150,end-now()))); if(count>0){rxLogBytes+=count;long stamp=now();if(stamp-lastRxLog>=250){log.accept("RX "+rxLogBytes+" bytes (batch): "+hex(Arrays.copyOf(buf,Math.min(count,48)),48));rxLogBytes=0;lastRxLog=stamp;}int oldLength=pending.length;pending=Arrays.copyOf(pending,oldLength+count);System.arraycopy(buf,0,pending,oldLength,count);if(pending.length>32768)throw new IOException("Frame buffer overflow");}
         }
         return null;
     }
@@ -115,9 +115,9 @@ public final class Ddcmp {
         int length=(u(reply.body[7])<<8)|u(reply.body[8]); int alternate=u(reply.body[7])|(u(reply.body[8])<<8); log.accept("Declared length: "+length+" / alternate byte order: "+alternate+" (65535 = unknown)");
         if(length==0)throw new IOException("Device returned an empty audit"); ByteArrayOutputStream audit=new ByteArrayOutputStream();int block=0;
         while(true){Frame f=data(now()+15000);if(f.body.length<2||u(f.body[0])!=0x99||u(f.body[1])!=(block&255))throw new IOException("Invalid audit data block number");
-            audit.write(f.body,2,f.body.length-2);block++;log.accept("Audit received: "+audit.size()+" bytes");if(audit.size()>MAX||block>8192)throw new IOException("Audit limit exceeded");if(length==65535&&f.last())break;if(length!=65535&&(audit.size()==length||audit.size()==alternate)&&Eva.looksComplete(audit.toByteArray()))break;if(length!=65535&&audit.size()>Math.max(length,alternate))throw new IOException("Audit length mismatch (check device profile)");if(length!=65535&&f.last())throw new IOException("Final block does not match complete audit length");}
+            audit.write(f.body,2,f.body.length-2);block++;if(block==1||block%16==0)log.accept("Audit received: "+audit.size()+" bytes");if(audit.size()>MAX||block>8192)throw new IOException("Audit limit exceeded");if(length==65535&&f.last())break;if(length!=65535&&(audit.size()==length||audit.size()==alternate)&&Eva.looksComplete(audit.toByteArray()))break;if(length!=65535&&audit.size()>Math.max(length,alternate))throw new IOException("Audit length mismatch (check device profile)");if(length!=65535&&f.last())throw new IOException("Final block does not match complete audit length");}
         if(audit.size()==0)throw new IOException("Device returned an empty audit");
-        byte[] result=audit.toByteArray(); if(!Eva.looksComplete(result))throw new IOException("Transfer ended but EVA transaction markers are missing; see diagnostic log");
+        if(rxLogBytes>0){log.accept("RX remaining "+rxLogBytes+" bytes");rxLogBytes=0;}byte[] result=audit.toByteArray();log.accept("Audit complete: "+result.length+" bytes in "+block+" blocks"); if(!Eva.looksComplete(result))throw new IOException("Transfer ended but EVA transaction markers are missing; see diagnostic log");
         // No write, program, delete or reset commands. List 2 is defined as non-resetting.
         tx=(tx+1)&255;turn();send(frame(bytes(0x77,0xFF),rx,tx,addr,false));Frame finish=receive(1500);
         if(finish==null||!finish.control()||u(finish.head[1])!=1||finish.ack()!=tx)log.accept("Warning: FINISH acknowledgement not confirmed; data blocks received.");
