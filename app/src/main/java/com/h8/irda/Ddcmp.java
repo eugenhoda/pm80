@@ -1,0 +1,79 @@
+package com.h8.irda;
+
+import java.io.*;
+import java.util.*;
+import java.util.function.Consumer;
+
+/** EVA-DTS 6.1.2, sections 3.4–3.7. Experimental read-only master. */
+public final class Ddcmp {
+    public interface Link { void write(byte[] b) throws IOException; int read(byte[] b, int timeout) throws IOException; }
+    static final int MAX = 2 * 1024 * 1024;
+    static int u(byte b) { return b & 255; }
+    public static int crc(byte[] b, int off, int len) {
+        int c=0; for(int i=off;i<off+len;i++) { c ^= u(b[i]); for(int j=0;j<8;j++) c=(c&1)!=0?(c>>>1)^0xA001:c>>>1; } return c;
+    }
+    static byte[] crcAppend(byte[] b) { byte[] out=Arrays.copyOf(b,b.length+2); int c=crc(b,0,b.length);out[b.length]=(byte)c;out[b.length+1]=(byte)(c>>>8);return out; }
+    static byte[] bytes(int... v) { byte[] b=new byte[v.length]; for(int i=0;i<v.length;i++) b[i]=(byte)v[i]; return b; }
+    static byte[] concat(byte[] a,byte[] b) { byte[] out=Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,out,a.length,b.length);return out; }
+    static byte[] control(int cmd,int r,int addr) { return crcAppend(bytes(5,cmd,0x40,r,0,addr)); }
+    static byte[] frame(byte[] body,int r,int t,int addr,boolean last) { int n=body.length; return concat(crcAppend(bytes(0x81,n&255,0x40|(last?0x80:0)|(n>>>8),r,t,addr)),crcAppend(body)); }
+    static boolean valid(byte[] b,int off,int n) { int c=crc(b,off,n);return u(b[off+n])==(c&255)&&u(b[off+n+1])==(c>>>8); }
+    static String hex(byte[] b,int max) { StringBuilder s=new StringBuilder();for(int i=0;i<Math.min(b.length,max);i++){int v=u(b[i]);s.append("0123456789ABCDEF".charAt(v>>>4)).append("0123456789ABCDEF".charAt(v&15)).append(' ');}if(b.length>max)s.append("…");return s.toString().trim(); }
+    static int bcd(int x) { return ((x/10)<<4)|(x%10); }
+    static byte[] who() { Calendar d=Calendar.getInstance(); return bytes(0x77,0xE0,0,0,0,0,0,bcd(d.get(Calendar.DAY_OF_MONTH)),bcd(d.get(Calendar.MONTH)+1),bcd(d.get(Calendar.YEAR)%100),bcd(d.get(Calendar.HOUR_OF_DAY)),bcd(d.get(Calendar.MINUTE)),bcd(d.get(Calendar.SECOND)),0,0,0x0B); }
+    private final Link link; private final Consumer<String> log; private final int addr; private int rx=0,tx=0; private byte[] pending=new byte[0];
+    public Ddcmp(Link l,int a,Consumer<String> logger) {link=l;addr=a;log=logger;}
+    private static long now(){return System.nanoTime()/1000000;}
+    private void send(byte[] b) throws IOException { if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Cancelled"); link.write(b);log.accept("TX "+hex(b,64)); }
+    static class Frame { final byte[] head,body; Frame(byte[] h,byte[] b){head=h;body=b;} boolean control(){return u(head[0])==5;} int seq(){return u(head[4]);} int ack(){return u(head[3]);} boolean last(){return (u(head[2])&128)!=0;} }
+    private Frame receive(int millis) throws IOException {
+        long end=now()+millis; byte[] buf=new byte[4096];
+        while(now()<end){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Cancelled");
+            while(pending.length>=8){
+                int k=u(pending[0]); if((k!=5&&k!=0x81)||!valid(pending,0,6)){pending=Arrays.copyOfRange(pending,1,pending.length);continue;}
+                int n=k==5?0:u(pending[1])|((u(pending[2])&63)<<8); int total=k==5?8:10+n;
+                if(pending.length<total)break;
+                byte[] f=Arrays.copyOf(pending,total); pending=Arrays.copyOfRange(pending,total,pending.length);
+                if(u(f[5])!=addr){log.accept("Ignored other station");continue;}
+                if(k!=5&&!valid(f,8,n)){log.accept("Bad data CRC");send(crcAppend(bytes(5,2,0x41,rx,0,addr)));continue;}
+                return new Frame(Arrays.copyOf(f,8),k==5?new byte[0]:Arrays.copyOfRange(f,8,8+n));
+            }
+            int count=link.read(buf,(int)Math.max(1,Math.min(150,end-now()))); if(count>0){byte[] b=Arrays.copyOf(buf,count);log.accept("RX "+count+" bytes: "+hex(b,80));pending=concat(pending,b);if(pending.length>32768)throw new IOException("Frame buffer overflow");}
+        }
+        return null;
+    }
+    private void turn() throws IOException {try{Thread.sleep(40);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}}
+    private void ack() throws IOException {turn();send(control(1,rx,addr));}
+    private Frame data(long end) throws IOException {
+        while(now()<end){Frame f=receive((int)Math.min(15000,Math.max(1,end-now())));if(f==null)break;
+            if(f.control()){int cmd=u(f.head[1]);if(cmd==2)throw new IOException("Device NACK: "+(u(f.head[2])&63)); if(cmd==6)throw new IOException("Device restarted DDCMP session");continue;}
+            if(f.ack()!=tx){log.accept("Unexpected response acknowledgement: "+f.ack());continue;}
+            if(f.seq()==rx){ack();continue;}
+            if(f.seq()!=((rx+1)&255))throw new IOException("DDCMP sequence mismatch");rx=f.seq();ack();return f;
+        }throw new IOException("Timeout waiting for DDCMP data");
+    }
+    private Frame command(byte[] b,int response) throws IOException {
+        tx=(tx+1)&255;turn();send(frame(b,rx,tx,addr,false));Frame f=data(now()+15000);
+        if(f.body.length<3||u(f.body[0])!=0x88||u(f.body[1])!=response)throw new IOException("Unexpected command response");
+        if(u(f.body[2])!=1)throw new IOException("Device rejected command 0x"+Integer.toHexString(response)+". Check audit access settings.");return f;
+    }
+    public byte[] readAudit() throws IOException {
+        log.accept("Starting DDCMP (read-only list 2)"); boolean connected=false;
+        for(int i=0;i<10&&!connected;i++){send(control(6,0,addr));long end=now()+350;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
+        if(!connected)throw new IOException("No STACK reply. Check optical alignment, adapter and baud rate.");
+        log.accept("STACK received"); Frame identity=command(who(),0xE0); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
+        Frame reply=command(bytes(0x77,0xE2,0,2,1,0,0,0,0),0xE2);
+        if(reply.body.length<9||u(reply.body[3])!=2||u(reply.body[4])!=1)throw new IOException("Unexpected list/record in READ reply");
+        int length=(u(reply.body[7])<<8)|u(reply.body[8]); int alternate=u(reply.body[7])|(u(reply.body[8])<<8); log.accept("Declared length: "+length+" / alternate byte order: "+alternate+" (65535 = unknown)");
+        if(length==0)throw new IOException("Device returned an empty audit"); ByteArrayOutputStream audit=new ByteArrayOutputStream();int block=0;
+        while(true){Frame f=data(now()+15000);if(f.body.length<2||u(f.body[0])!=0x99||u(f.body[1])!=(block&255))throw new IOException("Invalid audit data block number");
+            audit.write(f.body,2,f.body.length-2);block++;log.accept("Audit received: "+audit.size()+" bytes");if(audit.size()>MAX||block>8192)throw new IOException("Audit limit exceeded");if(length==65535&&f.last())break;if(length!=65535&&(audit.size()==length||audit.size()==alternate)&&Eva.looksComplete(audit.toByteArray()))break;if(length!=65535&&audit.size()>Math.max(length,alternate))throw new IOException("Audit length mismatch (check device profile)");if(length!=65535&&f.last())throw new IOException("Final block does not match complete audit length");}
+        if(audit.size()==0)throw new IOException("Device returned an empty audit");
+        byte[] result=audit.toByteArray(); if(!Eva.looksComplete(result))throw new IOException("Transfer ended but EVA transaction markers are missing; see diagnostic log");
+        // No write, program, delete or reset commands. List 2 is defined as non-resetting.
+        tx=(tx+1)&255;turn();send(frame(bytes(0x77,0xFF),rx,tx,addr,false));Frame finish=receive(1500);
+        if(finish==null||!finish.control()||u(finish.head[1])!=1||finish.ack()!=tx)log.accept("Warning: FINISH acknowledgement not confirmed; data blocks received.");
+        return result;
+    }
+}

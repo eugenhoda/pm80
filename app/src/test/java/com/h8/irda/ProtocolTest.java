@@ -1,0 +1,25 @@
+package com.h8.irda;
+import org.junit.Test;
+import static org.junit.Assert.*;
+import java.io.*;
+import java.util.*;
+import java.nio.charset.StandardCharsets;
+public class ProtocolTest {
+    static final byte[] SAMPLE=("DXS*TEST\r\nST*001*0001\r\nID1*NRI123456789*Currenza\r\nVA1*1000*20*200*4\r\nCA2*600*12*100*2\r\nDA2*400*8*100*2\r\nPA1*01*50\r\nPA2*20*1000*4*200\r\nSE*8*0001\r\nDXE*1*1\r\n").getBytes(StandardCharsets.US_ASCII);
+    @Test public void crcKnownVector(){byte[] v="123456789".getBytes(StandardCharsets.US_ASCII);assertEquals(0xBB3D,Ddcmp.crc(v,0,v.length));byte[] f=Ddcmp.control(6,0,1);assertTrue(Ddcmp.valid(f,0,6));f[1]^=1;assertFalse(Ddcmp.valid(f,0,6));}
+    @Test public void parseAndPreserve(){assertTrue(Eva.looksComplete(SAMPLE));assertTrue(Eva.summary(SAMPLE).contains("NRI123456789"));assertTrue(Eva.summary(SAMPLE).contains("Sales since reset (VA103): 200"));assertFalse(Eva.looksComplete(Arrays.copyOf(SAMPLE,50)));}
+    static class Sim implements Ddcmp.Link {
+        final Deque<Byte> queue=new ArrayDeque<>(); final List<Integer> commands=new ArrayList<>(); final boolean reject,unknown,little;
+        Sim(boolean r,boolean u,boolean l){reject=r;unknown=u;little=l;}
+        void add(byte[] b){for(byte v:b)queue.add(v);}
+        public void write(byte[] b)throws IOException {if(Ddcmp.u(b[0])==5){if(Ddcmp.u(b[1])==6)add(Ddcmp.control(7,0,1));return;}
+            int cmd=Ddcmp.u(b[9]);commands.add(cmd);int tx=Ddcmp.u(b[4]);if(cmd==0xe0){add(Ddcmp.control(1,tx,1));add(Ddcmp.frame(Ddcmp.bytes(0x88,0xe0,reject?0:1),tx,1,1,false));}
+            else if(cmd==0xe2){assertEquals(2,Ddcmp.u(b[11]));int n=unknown?65535:SAMPLE.length;int high=n>>>8,low=n&255;add(Ddcmp.frame(Ddcmp.bytes(0x88,0xe2,1,2,1,0,0,little?low:high,little?high:low),tx,2,1,false));byte[] first=Ddcmp.frame(Ddcmp.concat(Ddcmp.bytes(0x99,0),Arrays.copyOfRange(SAMPLE,0,30)),tx,3,1,false);add(first);add(first);add(Ddcmp.frame(Ddcmp.concat(Ddcmp.bytes(0x99,1),Arrays.copyOfRange(SAMPLE,30,SAMPLE.length)),tx,4,1,unknown));}
+            else if(cmd==0xff)add(Ddcmp.control(1,tx,1));else throw new IOException("Unexpected command");}
+        public int read(byte[] b,int timeout){int n=Math.min(7,Math.min(queue.size(),b.length));for(int i=0;i<n;i++)b[i]=queue.remove();return n;}
+    }
+    @Test public void readKnownLength()throws Exception{Sim s=new Sim(false,false,false);assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readAudit());assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);}
+    @Test public void readUnknownLength()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,true,false),1,x->{}).readAudit());}
+    @Test public void readAlternateLengthOrder()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,false,true),1,x->{}).readAudit());}
+    @Test public void accessRejected()throws Exception{Sim s=new Sim(true,false,false);try{new Ddcmp(s,1,x->{}).readAudit();fail("Expected rejection");}catch(IOException e){assertTrue(e.getMessage().contains("rejected"));}assertEquals(Arrays.asList(0xe0),s.commands);}
+}

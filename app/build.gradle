@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.h8.irda'
+    compileSdk 35
+    defaultConfig { applicationId 'com.h8.irda'; minSdk 26; targetSdk 34; versionCode 6; versionName '0.6-test' }
+    packaging { resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE*','META-INF/NOTICE*','org/bouncycastle/pqc/crypto/picnic/*'] } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation('eu.agno3.jcifs:jcifs-ng:2.1.10') { exclude group: 'org.bouncycastle', module: 'bcprov-jdk18on' }
+    implementation 'org.bouncycastle:bcprov-jdk15to18:1.83'
+    implementation 'org.slf4j:slf4j-android:1.7.36'
+    implementation 'com.github.mik3y:usb-serial-for-android:3.9.0'
+    testImplementation 'junit:junit:4.13.2'
+}
