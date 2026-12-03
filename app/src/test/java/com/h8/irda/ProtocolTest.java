@@ -7,6 +7,12 @@ import java.nio.charset.StandardCharsets;
 public class ProtocolTest {
     static final byte[] SAMPLE=("DXS*TEST\r\nST*001*0001\r\nID1*NRI123456789*Currenza\r\nVA1*1000*20*200*4\r\nCA2*600*12*100*2\r\nDA2*400*8*100*2\r\nPA1*01*50\r\nPA2*20*1000*4*200\r\nSE*8*0001\r\nDXE*1*1\r\n").getBytes(StandardCharsets.US_ASCII);
     @Test public void pricePreviewBoundaries(){java.math.BigDecimal p=new java.math.BigDecimal("50"),q=new java.math.BigDecimal("60");assertEquals("PA1*01*50\r\nPA1*101*60\r\nPA1*199*0\r\n",PricePlan.preview(Arrays.asList(new PricePlan.Row(1,101,p,q),new PricePlan.Row(99,199,null,java.math.BigDecimal.ZERO))));}
+    @Test public void sellingPricePayloadOnly()throws Exception{
+        byte[] a=("DXS*TEST\r\nST*001*0001\r\nID1*TEST*****ASSET\r\nID4*2\r\nPA1*01*5000\r\nPA1*101*6000\r\nSE*5*0001\r\nDXE*1*1\r\n").getBytes(StandardCharsets.US_ASCII);
+        List<PricePlan.Row> rows=Arrays.asList(new PricePlan.Row(1,101,new java.math.BigDecimal("50"),new java.math.BigDecimal("60")));
+        String s=new String(PriceConfiguration.build(rows,a),StandardCharsets.US_ASCII);
+        assertTrue(s.contains("PC1*01*5000\r\nPC1*101*6000\r\n"));assertFalse(s.contains("IC1*"));assertFalse(s.contains("ID1*"));assertTrue(s.contains("SE*5*0001"));PriceConfiguration.verify(rows,a);
+    }
     @Test public void crcKnownVector(){byte[] v="123456789".getBytes(StandardCharsets.US_ASCII);assertEquals(0xBB3D,Ddcmp.crc(v,0,v.length));byte[] f=Ddcmp.control(6,0,1);assertTrue(Ddcmp.valid(f,0,6));f[1]^=1;assertFalse(Ddcmp.valid(f,0,6));}
     @Test public void parseAndPreserve(){assertTrue(Eva.looksComplete(SAMPLE));assertTrue(Eva.summary(SAMPLE).contains("NRI123456789"));assertTrue(Eva.summary(SAMPLE).contains("Sales since reset (VA103): 200"));assertFalse(Eva.looksComplete(Arrays.copyOf(SAMPLE,50)));}
     static class Sim implements Ddcmp.Link {

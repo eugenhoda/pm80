@@ -5,18 +5,16 @@ import java.math.BigDecimal;
 import java.util.*;
 final class PriceConfiguration {
  static byte[] build(List<PricePlan.Row> rows,byte[] audit)throws IOException{
-  Map<Integer,String> ids=new HashMap<>();int decimals=-1;String asset="";
+  Map<Integer,String> ids=new HashMap<>();int decimals=-1;
   for(String line:Eva.text(audit).split("\\r\\n|\\r|\\n")){
    String[] r=line.split("\\*",-1);
    if(r[0].equals("ID4")&&r.length>1&&r[1].matches("[0-4]"))decimals=Integer.parseInt(r[1]);
-   if(r[0].equals("ID1")&&r.length>6)asset=r[6];
    if(r[0].equals("PA1")&&r.length>2&&r[1].matches("[0-9]{1,3}")){
-    int n=Integer.parseInt(r[1]);String previous=ids.put(n,r[1]);if(previous!=null&&!previous.equals(r[1]))throw new IOException("Ambiguous selection "+n);
+    int n=Integer.parseInt(r[1]);String previous=ids.put(n,r[1]);if(previous!=null)throw new IOException("Ambiguous selection "+n);
    }
   }
   if(decimals<0)throw new IOException("ID4 decimal position missing; cannot safely convert prices");
-  if(!asset.matches("[A-Za-z0-9 ._-]{1,30}"))throw new IOException("ID1 asset identifier missing; configuration target not verified");
-  StringBuilder body=new StringBuilder("ST*001*0001\r\nIC1******"+asset+"\r\n");int count=2;
+  StringBuilder body=new StringBuilder("ST*001*0001\r\n");int count=1;
   for(PricePlan.Row r:rows){
    if(r.price!=null){append(body,ids,r.cash,r.price,decimals);count++;}
    if(r.keyPrice!=null){append(body,ids,r.key,r.keyPrice,decimals);count++;}

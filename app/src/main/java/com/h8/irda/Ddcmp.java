@@ -79,10 +79,12 @@ public final class Ddcmp {
             if(f.control()&&u(f.head[1])==1&&f.ack()==tx)return;
         }throw new IOException("Write acknowledgement missing; result unknown. Read before retry.");
     }
-    public byte[] readAudit() throws IOException {
+    static final class NoStackException extends IOException {NoStackException(){super("No STACK reply. Check optical alignment, adapter and baud rate.");}}
+    public byte[] readAudit() throws IOException {return readAudit(10);}
+    byte[] readAudit(int attempts) throws IOException {
         log.accept("Starting DDCMP (read-only list 2)"); boolean connected=false;
-        for(int i=0;i<10&&!connected;i++){send(control(6,0,addr));long end=now()+350;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
-        if(!connected)throw new IOException("No STACK reply. Check optical alignment, adapter and baud rate.");
+        for(int i=0;i<attempts&&!connected;i++){send(control(6,0,addr));long end=now()+350;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
+        if(!connected)throw new NoStackException();
         log.accept("STACK received"); Frame identity=command(who(),0xE0); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
         Frame reply=command(bytes(0x77,0xE2,0,2,1,0,0,0,0),0xE2);
         if(reply.body.length<9||u(reply.body[3])!=2||u(reply.body[4])!=1)throw new IOException("Unexpected list/record in READ reply");
