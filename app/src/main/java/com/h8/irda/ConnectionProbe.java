@@ -39,7 +39,7 @@ final class ConnectionProbe {
    }catch(Exception e){out.append("VPN TCP failed: ").append(e.getMessage()).append('\n');continue;}
    try{
     URL url=new URL("http://"+ip.getHostAddress()+":"+c.mobilePort+"/");
-    HttpURLConnection http=(HttpURLConnection)n.openConnection(url,Proxy.NO_PROXY);
+    HttpURLConnection http=(HttpURLConnection)n.openConnection(url,java.net.Proxy.NO_PROXY);
     http.setConnectTimeout(7000);http.setReadTimeout(7000);http.setInstanceFollowRedirects(false);
     try{out.append("VPN HTTP: ").append(http.getResponseCode()).append('\n');}finally{http.disconnect();}
    }catch(Exception e){out.append("VPN HTTP failed: ").append(e.getMessage()).append('\n');}
@@ -52,7 +52,7 @@ final class ConnectionProbe {
     out.append("\nDefault TCP OK; source: ").append(socket.getLocalAddress().getHostAddress()).append('\n');
    }catch(Exception e){out.append("\nDefault TCP failed: ").append(e.getMessage()).append('\n');}
    if(connected)try{
-    HttpURLConnection http=(HttpURLConnection)new URL("http://"+ip.getHostAddress()+":"+c.mobilePort+"/").openConnection(Proxy.NO_PROXY);
+    HttpURLConnection http=(HttpURLConnection)new URL("http://"+ip.getHostAddress()+":"+c.mobilePort+"/").openConnection(java.net.Proxy.NO_PROXY);
     http.setConnectTimeout(7000);http.setReadTimeout(7000);http.setInstanceFollowRedirects(false);
     try{out.append("Default HTTP: ").append(http.getResponseCode()).append('\n');}finally{http.disconnect();}
    }catch(Exception e){out.append("Default HTTP failed: ").append(e.getMessage()).append('\n');}
