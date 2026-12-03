@@ -25,6 +25,19 @@ public class ProtocolTest {
             else if(cmd==0xff)add(Ddcmp.control(1,tx,1));else throw new IOException("Unexpected command");}
         public int read(byte[] b,int timeout){int n=Math.min(7,Math.min(queue.size(),b.length));for(int i=0;i<n;i++)b[i]=queue.remove();return n;}
     }
+    @Test public void dynamicReadNegotiates()throws Exception{
+        final List<Integer> speeds=new ArrayList<>();
+        Sim s=new Sim(false,false,false){
+            @Override public void rate(int baud){speeds.add(baud);}
+            @Override public void write(byte[] b)throws IOException{
+                if(Ddcmp.u(b[0])==5&&Ddcmp.u(b[1])==6&&Ddcmp.u(b[4])==5){add(Ddcmp.crcAppend(Ddcmp.bytes(5,7,0x40,5,5,1)));return;}
+                super.write(b);
+            }
+        };
+        assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readDynamic(5));
+        assertEquals(Arrays.asList(2400,19200),speeds);
+        assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);
+    }
     @Test public void readKnownLength()throws Exception{Sim s=new Sim(false,false,false);assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readAudit());assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);}
     @Test public void readUnknownLength()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,true,false),1,x->{}).readAudit());}
     @Test public void readAlternateLengthOrder()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,false,true),1,x->{}).readAudit());}

@@ -6,7 +6,7 @@ import java.util.function.Consumer;
 
 /** EVA-DTS 6.1.2, sections 3.4–3.7. Experimental read-only master. */
 public final class Ddcmp {
-    public interface Link { void write(byte[] b) throws IOException; int read(byte[] b, int timeout) throws IOException; }
+    public interface Link { void write(byte[] b) throws IOException; int read(byte[] b, int timeout) throws IOException; default void rate(int baud)throws IOException{throw new IOException("Rate switching unavailable");} }
     static final int MAX = 2 * 1024 * 1024;
     static int u(byte b) { return b & 255; }
     public static int crc(byte[] b, int off, int len) {
@@ -58,6 +58,27 @@ public final class Ddcmp {
         if(f.body.length<3||u(f.body[0])!=0x88||u(f.body[1])!=response)throw new IOException("Unexpected command response");
         if(u(f.body[2])!=1)throw new IOException("Device rejected command 0x"+Integer.toHexString(response)+". Check audit access settings.");return f;
     }
+    static final int[] RATES={0,1200,2400,4800,9600,19200,38400,57600,115200};
+    private Frame stack(int code,int attempts)throws IOException{
+        for(int i=0;i<attempts;i++){
+            send(crcAppend(bytes(5,6,0x40,0,code,addr)));
+            long end=now()+350;
+            while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7)return f;}
+        }
+        throw new NoStackException();
+    }
+    private void connectDynamic(int maxCode)throws IOException{
+        link.rate(2400);pending=new byte[0];rx=tx=0;
+        Frame f=stack(maxCode,3);
+        int slave=u(f.head[3]),echo=u(f.head[4]);
+        int chosen=slave>=2&&slave<=8&&echo>=2&&echo<=8?Math.min(maxCode,Math.min(slave,echo)):2;
+        if(chosen>2){turn();link.rate(RATES[chosen]);pending=new byte[0];turn();stack(0,3);}
+        log.accept("Negotiated baud: "+RATES[chosen]);
+    }
+    public byte[] readDynamic(int maxCode)throws IOException{
+        if(maxCode<2||maxCode>8)throw new IOException("Invalid maximum baud");
+        connectDynamic(maxCode);return readConnected();
+    }
     public void writeConfiguration(byte[] payload)throws IOException{
         if(payload.length==0||payload.length>=65535)throw new IOException("Invalid configuration length");
         boolean connected=false;
@@ -85,6 +106,9 @@ public final class Ddcmp {
         log.accept("Starting DDCMP (read-only list 2)"); boolean connected=false;
         for(int i=0;i<attempts&&!connected;i++){send(control(6,0,addr));long end=now()+250;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
         if(!connected)throw new NoStackException();
+        return readConnected();
+    }
+    private byte[] readConnected()throws IOException{
         log.accept("STACK received"); Frame identity=command(who(),0xE0); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
         Frame reply=command(bytes(0x77,0xE2,0,2,1,0,0,0,0),0xE2);
         if(reply.body.length<9||u(reply.body[3])!=2||u(reply.body[4])!=1)throw new IOException("Unexpected list/record in READ reply");
