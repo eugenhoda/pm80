@@ -9,6 +9,7 @@ public final class Eva {
     static String field(String[] r,int i){return i<r.length&&!r[i].isEmpty()?r[i]:"—";}
     static void add(StringBuilder s,String label,String[] r,int i){s.append(label).append(": ").append(field(r,i)).append('\n');}
     static Set<String> identifiers(byte[] data){Set<String> ids=new LinkedHashSet<>();Matcher m=Pattern.compile("(?i)\\b(?:NRI|SHP|NOVE9)[A-Z0-9]{4,30}").matcher(text(data));while(m.find())ids.add(m.group().toUpperCase(Locale.ROOT));return ids;}
+    static String identityLabel(byte[] data){Set<String> ids=identifiers(data);if(!ids.isEmpty())return String.join(", ",ids);for(String line:text(data).split("\\r\\n|\\r|\\n")){String[] r=line.split("\\*",-1);if(r.length>1&&r[0].equals("ID1")&&!r[1].trim().isEmpty())return r[1].trim();}return "I panjohur";}
     static String events(byte[] data){StringBuilder s=new StringBuilder();for(String l:text(data).split("\\r\\n|\\r|\\n"))if(l.matches("^EA[0-9]+\\*.*"))s.append(l).append('\n');return s.toString();}
     public static String summary(byte[] b){
         String raw=text(b);StringBuilder head=new StringBuilder(),sales=new StringBuilder(),products=new StringBuilder();int lines=0;String selection="—";Set<String> ids=new LinkedHashSet<>();
