@@ -58,6 +58,27 @@ public final class Ddcmp {
         if(f.body.length<3||u(f.body[0])!=0x88||u(f.body[1])!=response)throw new IOException("Unexpected command response");
         if(u(f.body[2])!=1)throw new IOException("Device rejected command 0x"+Integer.toHexString(response)+". Check audit access settings.");return f;
     }
+    public void writeConfiguration(byte[] payload)throws IOException{
+        if(payload.length==0||payload.length>=65535)throw new IOException("Invalid configuration length");
+        boolean connected=false;
+        for(int i=0;i<10&&!connected;i++){send(control(6,0,addr));long end=now()+350;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
+        if(!connected)throw new IOException("No STACK reply");
+        command(who(),0xE0);
+        command(bytes(0x77,0xE3,0,64,payload.length>>>8,payload.length&255),0xE3);
+        int block=0;
+        for(int offset=0;offset<payload.length;offset+=224){
+            int end=Math.min(payload.length,offset+224);tx=(tx+1)&255;turn();
+            send(frame(concat(bytes(0x99,block++&255),Arrays.copyOfRange(payload,offset,end)),rx,tx,addr,false));
+            requireAck();
+        }
+        tx=(tx+1)&255;turn();send(frame(bytes(0x77,0xFF),rx,tx,addr,false));requireAck();
+    }
+    private void requireAck()throws IOException{
+        long end=now()+15000;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;
+            if(f.control()&&u(f.head[1])==2)throw new IOException("Device NACK");
+            if(f.control()&&u(f.head[1])==1&&f.ack()==tx)return;
+        }throw new IOException("Write acknowledgement missing; result unknown. Read before retry.");
+    }
     public byte[] readAudit() throws IOException {
         log.accept("Starting DDCMP (read-only list 2)"); boolean connected=false;
         for(int i=0;i<10&&!connected;i++){send(control(6,0,addr));long end=now()+350;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
