@@ -24,7 +24,7 @@ final class PriceConfiguration {
  }
  static void append(StringBuilder s,Map<Integer,String> ids,int n,BigDecimal p,int decimals)throws IOException{
   if(!ids.containsKey(n))throw new IOException("Selection absent in current audit: "+n);
-  try{s.append("PC1*").append(ids.get(n)).append('*').append(p.movePointRight(decimals).toBigIntegerExact()).append("\r\n");}catch(ArithmeticException ex){throw new IOException("Price precision exceeds device scale: "+n);}
+  try{String raw=p.movePointRight(decimals).toBigIntegerExact().toString();if(!raw.matches("[0-9]{1,8}"))throw new IOException("PC102 exceeds eight digits: "+n);s.append("PC1*").append(ids.get(n)).append('*').append(raw).append("\r\n");}catch(ArithmeticException ex){throw new IOException("Price precision exceeds device scale: "+n);}
  }
  static void verify(List<PricePlan.Row> rows,byte[] audit)throws IOException{
   Map<Integer,BigDecimal> found=new HashMap<>();int decimals=-1;

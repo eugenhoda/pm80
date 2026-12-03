@@ -61,7 +61,7 @@ public final class Ddcmp {
     public void writeConfiguration(byte[] payload)throws IOException{
         if(payload.length==0||payload.length>=65535)throw new IOException("Invalid configuration length");
         boolean connected=false;
-        for(int i=0;i<10&&!connected;i++){send(control(6,0,addr));long end=now()+350;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
+        for(int i=0;i<10&&!connected;i++){send(control(6,0,addr));long end=now()+250;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
         if(!connected)throw new IOException("No STACK reply");
         command(who(),0xE0);
         command(bytes(0x77,0xE3,0,64,payload.length>>>8,payload.length&255),0xE3);
@@ -83,7 +83,7 @@ public final class Ddcmp {
     public byte[] readAudit() throws IOException {return readAudit(10);}
     byte[] readAudit(int attempts) throws IOException {
         log.accept("Starting DDCMP (read-only list 2)"); boolean connected=false;
-        for(int i=0;i<attempts&&!connected;i++){send(control(6,0,addr));long end=now()+350;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
+        for(int i=0;i<attempts&&!connected;i++){send(control(6,0,addr));long end=now()+250;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
         if(!connected)throw new NoStackException();
         log.accept("STACK received"); Frame identity=command(who(),0xE0); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
         Frame reply=command(bytes(0x77,0xE2,0,2,1,0,0,0,0),0xE2);
