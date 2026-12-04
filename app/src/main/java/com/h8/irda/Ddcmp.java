@@ -56,7 +56,7 @@ public final class Ddcmp {
     private Frame command(byte[] b,int response) throws IOException {
         tx=(tx+1)&255;turn();send(frame(b,rx,tx,addr,false));Frame f=data(now()+15000);
         if(f.body.length<3||u(f.body[0])!=0x88||u(f.body[1])!=response)throw new IOException("Unexpected command response");
-        if(u(f.body[2])!=1)throw new IOException("Device rejected command 0x"+Integer.toHexString(response)+". Check audit access settings.");return f;
+        if(u(f.body[2])!=1)throw new IOException("Device rejected command 0x"+Integer.toHexString(response)+" status="+u(f.body[2])+" RX="+hex(f.body,64));return f;
     }
     static final int[] RATES={0,1200,2400,4800,9600,19200,38400,57600,115200};
     private Frame stack(int code,int attempts)throws IOException{
@@ -110,19 +110,19 @@ public final class Ddcmp {
     }
     public byte[] readPriceConfiguration(boolean dynamic)throws IOException{
         if(dynamic)connectDynamic(5);else stack(0,10);
-        return readConnected(64);
+        log.accept("START/STACK OK · requesting configuration list 64");return readConnected(64);
     }
     private byte[] readConnected()throws IOException{return readConnected(2);}
     private byte[] readConnected(int list)throws IOException{
         log.accept("STACK received"); Frame identity=command(who(),0xE0); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
-        Frame reply=command(bytes(0x77,0xE2,0,list,1,0,0,0,0),0xE2);
+        log.accept("READ E2 · list "+list+" · record 1");Frame reply=command(bytes(0x77,0xE2,0,list,1,0,0,0,0),0xE2);log.accept("READ reply: "+hex(reply.body,64));
         if(reply.body.length<9||u(reply.body[3])!=list||u(reply.body[4])!=1)throw new IOException("Unexpected list/record in READ reply");
         int length=(u(reply.body[7])<<8)|u(reply.body[8]); int alternate=u(reply.body[7])|(u(reply.body[8])<<8); log.accept("Declared length: "+length+" / alternate byte order: "+alternate+" (65535 = unknown)");
         if(length==0)throw new IOException("Device returned an empty audit"); ByteArrayOutputStream audit=new ByteArrayOutputStream();int block=0;
         while(true){Frame f=data(now()+15000);if(f.body.length<2||u(f.body[0])!=0x99||u(f.body[1])!=(block&255))throw new IOException("Invalid audit data block number");
-            audit.write(f.body,2,f.body.length-2);block++;if(block==1||block%16==0)log.accept("Audit received: "+audit.size()+" bytes");if(audit.size()>MAX||block>8192)throw new IOException("Audit limit exceeded");if(length==65535&&f.last())break;if(length!=65535&&(audit.size()==length||audit.size()==alternate)&&Eva.looksComplete(audit.toByteArray()))break;if(length!=65535&&audit.size()>Math.max(length,alternate))throw new IOException("Audit length mismatch (check device profile)");if(length!=65535&&f.last())throw new IOException("Final block does not match complete audit length");}
+            audit.write(f.body,2,f.body.length-2);block++;if(block==1||block%16==0)log.accept("Audit received: "+audit.size()+" bytes");if(audit.size()>MAX||block>8192)throw new IOException("Audit limit exceeded");if(length==65535&&f.last())break;if(length!=65535&&(audit.size()==length||audit.size()==alternate)&&(list!=2||Eva.looksComplete(audit.toByteArray())))break;if(length!=65535&&audit.size()>Math.max(length,alternate))throw new IOException("Audit length mismatch (check device profile)");if(length!=65535&&f.last())throw new IOException("Final block does not match complete audit length");}
         if(audit.size()==0)throw new IOException("Device returned an empty audit");
-        if(rxLogBytes>0){log.accept("RX remaining "+rxLogBytes+" bytes");rxLogBytes=0;}byte[] result=audit.toByteArray();log.accept("Audit complete: "+result.length+" bytes in "+block+" blocks"); if(!Eva.looksComplete(result))throw new IOException("Transfer ended but EVA transaction markers are missing; see diagnostic log");
+        if(rxLogBytes>0){log.accept("RX remaining "+rxLogBytes+" bytes");rxLogBytes=0;}byte[] result=audit.toByteArray();log.accept("Audit complete: "+result.length+" bytes in "+block+" blocks"); if(list==2&&!Eva.looksComplete(result))throw new IOException("Transfer ended but EVA transaction markers are missing; see diagnostic log");
         // No write, program, delete or reset commands. List 2 is defined as non-resetting.
         tx=(tx+1)&255;turn();send(frame(bytes(0x77,0xFF),rx,tx,addr,false));Frame finish=receive(1500);
         if(finish==null||!finish.control()||u(finish.head[1])!=1||finish.ack()!=tx)log.accept("Warning: FINISH acknowledgement not confirmed; data blocks received.");
