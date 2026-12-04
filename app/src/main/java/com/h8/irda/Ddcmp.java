@@ -108,10 +108,15 @@ public final class Ddcmp {
         if(!connected)throw new NoStackException();
         return readConnected();
     }
-    private byte[] readConnected()throws IOException{
+    public byte[] readPriceConfiguration(boolean dynamic)throws IOException{
+        if(dynamic)connectDynamic(5);else stack(0,10);
+        return readConnected(64);
+    }
+    private byte[] readConnected()throws IOException{return readConnected(2);}
+    private byte[] readConnected(int list)throws IOException{
         log.accept("STACK received"); Frame identity=command(who(),0xE0); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
-        Frame reply=command(bytes(0x77,0xE2,0,2,1,0,0,0,0),0xE2);
-        if(reply.body.length<9||u(reply.body[3])!=2||u(reply.body[4])!=1)throw new IOException("Unexpected list/record in READ reply");
+        Frame reply=command(bytes(0x77,0xE2,0,list,1,0,0,0,0),0xE2);
+        if(reply.body.length<9||u(reply.body[3])!=list||u(reply.body[4])!=1)throw new IOException("Unexpected list/record in READ reply");
         int length=(u(reply.body[7])<<8)|u(reply.body[8]); int alternate=u(reply.body[7])|(u(reply.body[8])<<8); log.accept("Declared length: "+length+" / alternate byte order: "+alternate+" (65535 = unknown)");
         if(length==0)throw new IOException("Device returned an empty audit"); ByteArrayOutputStream audit=new ByteArrayOutputStream();int block=0;
         while(true){Frame f=data(now()+15000);if(f.body.length<2||u(f.body[0])!=0x99||u(f.body[1])!=(block&255))throw new IOException("Invalid audit data block number");
