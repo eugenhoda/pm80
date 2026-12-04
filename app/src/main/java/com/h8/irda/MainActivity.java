@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
     private final ExecutorService networkWorker=Executors.newSingleThreadExecutor(); private long lookupGeneration=0;
     private UsbManager manager; private UsbDevice awaiting;
     private TextView status, result, diagnostic, info, liveTrace, writeTrace; private ScrollView liveScroll, writeScroll; private Button read, stop, save, open, logButton, rawButton;
-    private LinearLayout readPage,writePage,filesPage,settingsPage,matchPanel; private TextView clientText,pricePreview,settingsStatus; private EditText clientInput; private PriceEditor priceEditor; private List<PricePlan.Row> programming; private boolean readingPrices; private byte[] priceConfiguration; private Spinner operators; private Button refreshMatch; private AuditStore store; private ServerTransfer.Config config; private ServerTransfer.Snapshot snapshot; private volatile AuditStore.Entry currentEntry; private long lastLog; private boolean logUiQueued; private ProgressBar progress; private Spinner baud, mode; private LinearLayout root;
+    private LinearLayout readPage,writePage,filesPage,settingsPage,matchPanel; private TextView clientText,pricePreview,settingsStatus; private EditText clientInput; private PriceEditor priceEditor; private List<PricePlan.Row> programming; private boolean readingPrices; private byte[] priceConfiguration; private int priceDeviceId=-1; private Spinner operators; private Button refreshMatch; private AuditStore store; private ServerTransfer.Config config; private ServerTransfer.Snapshot snapshot; private volatile AuditStore.Entry currentEntry; private long lastLog; private boolean logUiQueued; private ProgressBar progress; private Spinner baud, mode; private LinearLayout root;
     private boolean busy=false, waiting=false; private volatile boolean cancelled=false; private volatile byte[] audit,rawBytes; private volatile Future<?> task;
     private final StringBuilder trace=new StringBuilder(); private byte[] pendingSave; private boolean destroyed=false;
     private final BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c, Intent i){
@@ -89,26 +89,27 @@ public class MainActivity extends Activity {
     }
     private void readPrices(){
         if(busy)return;
-        if(audit!=null&&currentEntry==null){Toast.makeText(this,"Ruaj auditin aktual para leximit të çmimeve",Toast.LENGTH_LONG).show();return;}
+        
         List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());
         if(ds.size()!=1){Toast.makeText(this,"Lidh vetëm një USB IrDA",Toast.LENGTH_LONG).show();return;}
-        readingPrices=true;priceConfiguration=null;programming=null;request(ds.get(0));
+        readingPrices=true;priceConfiguration=null;priceDeviceId=-1;programming=null;request(ds.get(0));
     }
     private void programPrices(List<PricePlan.Row> rows){
         if(busy)return;
-        if(priceConfiguration==null){priceEditor.status.setText("READ PRICES first");return;}
-        if(!PriceRead.mappingVerified(priceConfiguration)){priceEditor.status.setText("WRITE blocked: native bank mapping not verified. Export configuration.");return;}
-        if(audit!=null&&currentEntry==null){Toast.makeText(this,"Ruaj auditin aktual para programimit",Toast.LENGTH_LONG).show();return;}
-        new AlertDialog.Builder(this).setTitle("WRITE · TEST").setMessage("Programim eksperimental. Pajisja duhet të jetë në modalitet programimi. Lexohet konfigurimi aktual para shkrimit dhe kontrollohen çmimet pas shkrimit.").setNegativeButton("Anulo",null).setPositiveButton("WRITE",(dlg,w)->{
+        if(priceConfiguration==null){priceEditor.status.setText("Read configuration first");return;}
+        try{
+            List<PricePlan.Row> changes=PriceConfiguration.changes(rows,priceConfiguration);
+            if(changes.isEmpty()){priceEditor.status.setText("No changed prices");return;}
             List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());
-            if(ds.isEmpty()){Toast.makeText(this,"USB IrDA nuk u gjet",Toast.LENGTH_LONG).show();return;}
-            if(ds.size()!=1){Toast.makeText(this,"Lidh vetëm një USB IrDA",Toast.LENGTH_LONG).show();return;}
-            programming=new ArrayList<>(rows);request(ds.get(0));
-        }).show();
+            if(ds.size()!=1)throw new IOException("Connect one USB IrDA");
+            if(ds.get(0).getDeviceId()!=priceDeviceId)throw new IOException("Adapter changed; read configuration again");
+            priceEditor.saveForWrite();
+            programming=changes;readingPrices=false;request(ds.get(0));
+        }catch(Exception ex){priceEditor.status.setText(ex.getMessage());}
     }
     private void choose(){if(busy)return;readingPrices=false;programming=null;if(audit!=null&&currentEntry==null){new AlertDialog.Builder(this).setTitle("Audit i paruajtur").setMessage("Ruaj auditin aktual para leximit tjetër.").setPositiveButton("OK",null).show();return;}List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());if(ds.isEmpty()){setStatus("No USB device. Connect the OTG adapter.",false);return;}
         if(ds.size()==1)request(ds.get(0));else{String[] names=new String[ds.size()];for(int i=0;i<names.length;i++)names[i]=describe(ds.get(i));new AlertDialog.Builder(this).setTitle("Select USB IrDA adapter").setItems(names,(d,i)->request(ds.get(i))).show();}}
-    private void request(UsbDevice d){cancelled=false;lookupGeneration++;refreshMatch.setEnabled(true);operators.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,new String[]{}));activeId=d.getDeviceId();audit=null;rawBytes=null;currentEntry=null;snapshot=null;matchPanel.setVisibility(View.GONE);clientInput.setText("");result.setText("");synchronized(trace){trace.setLength(0);}liveTrace.setText("TX/RX · starting");writeTrace.setText("TX/RX · starting");log("USB "+describe(d));setBusy(true);
+    private void request(UsbDevice d){cancelled=false;lookupGeneration++;refreshMatch.setEnabled(true);operators.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,new String[]{}));activeId=d.getDeviceId();if(!readingPrices&&programming==null){audit=null;rawBytes=null;currentEntry=null;snapshot=null;matchPanel.setVisibility(View.GONE);clientInput.setText("");result.setText("");}synchronized(trace){trace.setLength(0);}liveTrace.setText("TX/RX · starting");writeTrace.setText("TX/RX · starting");log("USB "+describe(d));setBusy(true);
         if(manager.hasPermission(d)){start(d);return;}awaiting=d;waiting=true;setStatus("Allow USB access on Android",true);try{PendingIntent pi=PendingIntent.getBroadcast(this,0,new Intent(PERMISSION).setPackage(getPackageName()),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);manager.requestPermission(d,pi);}catch(Exception e){awaiting=null;waiting=false;setBusy(false);setStatus(e.toString(),false);}}
     private void start(UsbDevice d){final int rate=baud.getSelectedItemPosition()==0?0:Integer.parseInt(baud.getSelectedItem().toString());final boolean passive=mode.getSelectedItemPosition()==1;setStatus("Reading…",true);task=worker.submit(()->readDevice(d,rate,passive));}
     private void readDevice(UsbDevice d,int rate,boolean passive){final long readStarted=SystemClock.elapsedRealtime();final List<PricePlan.Row> writeRows=programming;final boolean priceRead=readingPrices;final boolean auto=rate==0;int initialRate=auto?2400:rate;UsbDeviceConnection connection=null;UsbSerialPort port=null;ArkIrda ark=null;ByteArrayOutputStream captured=new ByteArrayOutputStream();try{
@@ -117,39 +118,34 @@ public class MainActivity extends Activity {
         if(priceRead){
             log("READ PRICES · List 64 · no audit requested");
             byte[] configData;
-            boolean nativeConfig=true;
-            try{try{configData=new Ddcmp(link,1,this::log).readPriceConfiguration(auto);}
-                catch(Ddcmp.NoStackException ex){if(!auto)throw ex;link.rate(2400);configData=new Ddcmp(link,1,this::log).readPriceConfiguration(false);}}
-            catch(IOException ex){
-                if(cancelled||ex instanceof InterruptedIOException)throw ex;
-                log("LIST 64 FAILED: "+ex.getMessage());
-                log("Fallback: non-resetting audit List 2; extract PA1 and LA1 prices only");
-                nativeConfig=false;
-                link.rate(initialRate);
-                if(auto){try{configData=new Ddcmp(link,1,this::log).readDynamic(5);}catch(Ddcmp.NoStackException noStack){link.rate(2400);configData=new Ddcmp(link,1,this::log).readAudit();}}
-                else configData=new Ddcmp(link,1,this::log).readAudit();
-            }
+            if(auto){try{configData=new Ddcmp(link,1,this::log).readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);configData=new Ddcmp(link,1,this::log).readAudit();}}
+            else configData=new Ddcmp(link,1,this::log).readAudit();
             final byte[] data=configData;
-            priceConfiguration=nativeConfig?data:null;
-            final PriceRead report=PriceRead.parse(data,nativeConfig);
-            runOnUiThread(()->{priceEditor.showNative(report);log("Price response received: "+data.length+" bytes · "+report.summary());});
+            final PriceRead report=PriceRead.parse(data,false);
+            report.rows();
+            priceConfiguration=data;priceDeviceId=d.getDeviceId();
+            runOnUiThread(()->{priceEditor.showNative(report);log("Price configuration loaded: "+report.summary());});
             return;
         }
         if(writeRows!=null){
             List<PricePlan.Row> rows=writeRows;
-            byte[] before=readAtRate(link,optical,active,initialRate,auto);
-            byte[] payload=PriceConfiguration.build(rows,before);
+            byte[] baseline=priceConfiguration;
+            priceConfiguration=null;
+            byte[] payload=PriceConfiguration.buildBanks(rows,baseline);
+            log("WRITE PC7 · "+rows.size()+" changed selections · "+payload.length+" bytes");
             new Ddcmp(link,1,this::log).writeConfiguration(payload);
+            log("WRITE acknowledged · verifying LA1");
             byte[] after=new Ddcmp(link,1,this::log).readAudit();
-            PriceConfiguration.verify(rows,after);
-            runOnUiThread(()->{setStatus("WRITE OK · çmimet verifikuar",true);Toast.makeText(this,"WRITE OK · çmimet verifikuar",Toast.LENGTH_LONG).show();});
+            PriceConfiguration.verifyBanks(rows,baseline,after);
+            priceConfiguration=after;priceDeviceId=d.getDeviceId();
+            runOnUiThread(()->{priceEditor.showNative(PriceRead.parse(after,false));priceEditor.status.setText("WRITE OK · verified");});
             return;
         }
         if(passive){byte[] b=new byte[4096];long until=SystemClock.elapsedRealtime()+30000;while(SystemClock.elapsedRealtime()<until&&captured.size()<Ddcmp.MAX){int n=link.read(b,200);if(n>0){log("RX "+n+" bytes: "+Ddcmp.hex(Arrays.copyOf(b,n),80));runOnUiThread(()->setStatus("Reading • "+captured.size()+" bytes",true));}}byte[] data=captured.toByteArray();if(Eva.looksComplete(data))audit=data;else if(data.length==0)throw new IOException("No bytes received in passive mode");}
         else if(auto){try{audit=new Ddcmp(link,1,this::log).readDynamic(5);}catch(Ddcmp.NoStackException ex){log("Dynamic negotiation did not complete; fallback to standard 2400");link.rate(2400);audit=new Ddcmp(link,1,this::log).readAudit();}}else audit=readAtRate(link,optical,active,initialRate,false);
         final byte[] complete=audit;final long elapsed=SystemClock.elapsedRealtime()-readStarted;runOnUiThread(()->{if(destroyed)return;if(complete!=null){setStatus(String.format(Locale.ROOT,"Audit i lexuar · %.2f s",elapsed/1000.0),true);matchPanel.setVisibility(View.VISIBLE);clientText.setText("Identifikuesi: "+Eva.identityLabel(complete)+"\nKlienti: i pakonfirmuar");result.setText("Audit gati · GD duke u kontrolluar");setBusy(false);lookupWorker(complete);}else setStatus("Raw capture finished",true);});
-        }catch(Exception e){log("ERROR: "+e.getMessage());runOnUiThread(()->{if(!destroyed){setStatus(cancelled?"Stopped":(priceRead?"READ PRICES: ":writeRows!=null?"WRITE: ":"Read failed: ")+e.getMessage(),false);Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();if(priceRead)priceEditor.status.setText("READ PRICES failed: "+e.getMessage());result.setText("No complete audit. Open Advanced / diagnostics to save the log and raw capture.");}});}
-        finally{readingPrices=false;programming=null;rawBytes=captured.size()>0?captured.toByteArray():null;try{if(port!=null)port.close();}catch(Exception ignored){}if(ark!=null)ark.close();if(connection!=null)connection.close();if(audit==null)runOnUiThread(()->setBusy(false));}}
+        }catch(Exception e){log("ERROR: "+e.getMessage());runOnUiThread(()->{if(!destroyed){setStatus(cancelled?"Stopped":(priceRead?"READ PRICES: ":writeRows!=null?"WRITE: ":"Read failed: ")+e.getMessage(),false);Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();if(priceRead||writeRows!=null)priceEditor.status.setText((priceRead?"READ CONFIG: ":"WRITE: ")+e.getMessage());result.setText("No complete audit. Open Advanced / diagnostics to save the log and raw capture.");}});}
+        finally{readingPrices=false;programming=null;rawBytes=captured.size()>0?captured.toByteArray():null;try{if(port!=null)port.close();}catch(Exception ignored){}if(ark!=null)ark.close();if(connection!=null)connection.close();if(audit==null||priceRead||writeRows!=null)runOnUiThread(()->setBusy(false));}}
     private byte[] readAtRate(Ddcmp.Link link,ArkIrda optical,UsbSerialPort port,int preferred,boolean auto)throws IOException{
         LinkedHashSet<Integer> rates=new LinkedHashSet<>();rates.add(preferred);if(auto)for(int r:new int[]{115200,2400,9600,19200,4800,38400})rates.add(r);
         IOException last=null;for(int r:rates){if(cancelled)throw new InterruptedIOException("Cancelled");if(r!=preferred){if(optical!=null)optical.setRate(r);else port.setParameters(r,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);}
