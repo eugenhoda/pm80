@@ -117,12 +117,22 @@ public class MainActivity extends Activity {
         if(priceRead){
             log("READ PRICES · List 64 · no audit requested");
             byte[] configData;
-            try{configData=new Ddcmp(link,1,this::log).readPriceConfiguration(auto);}
-            catch(Ddcmp.NoStackException ex){if(!auto)throw ex;link.rate(2400);configData=new Ddcmp(link,1,this::log).readPriceConfiguration(false);}
+            boolean nativeConfig=true;
+            try{try{configData=new Ddcmp(link,1,this::log).readPriceConfiguration(auto);}
+                catch(Ddcmp.NoStackException ex){if(!auto)throw ex;link.rate(2400);configData=new Ddcmp(link,1,this::log).readPriceConfiguration(false);}}
+            catch(IOException ex){
+                if(cancelled||ex instanceof InterruptedIOException)throw ex;
+                log("LIST 64 FAILED: "+ex.getMessage());
+                log("Fallback: non-resetting audit List 2; extract PA1 and LA1 prices only");
+                nativeConfig=false;
+                link.rate(initialRate);
+                if(auto){try{configData=new Ddcmp(link,1,this::log).readDynamic(5);}catch(Ddcmp.NoStackException noStack){link.rate(2400);configData=new Ddcmp(link,1,this::log).readAudit();}}
+                else configData=new Ddcmp(link,1,this::log).readAudit();
+            }
             final byte[] data=configData;
-            priceConfiguration=data;
-            final PriceRead report=PriceRead.parse(data);
-            runOnUiThread(()->{priceEditor.showNative(report);log("Price configuration received: "+data.length+" bytes · "+report.summary());});
+            priceConfiguration=nativeConfig?data:null;
+            final PriceRead report=PriceRead.parse(data,nativeConfig);
+            runOnUiThread(()->{priceEditor.showNative(report);log("Price response received: "+data.length+" bytes · "+report.summary());});
             return;
         }
         if(writeRows!=null){

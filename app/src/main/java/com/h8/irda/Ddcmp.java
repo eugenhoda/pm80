@@ -37,7 +37,7 @@ public final class Ddcmp {
                 byte[] f=Arrays.copyOf(pending,total); pending=Arrays.copyOfRange(pending,total,pending.length);
                 if(u(f[5])!=addr){log.accept("Ignored other station");continue;}
                 if(k!=5&&!valid(f,8,n)){log.accept("Bad data CRC");send(crcAppend(bytes(5,2,0x41,rx,0,addr)));continue;}
-                return new Frame(Arrays.copyOf(f,8),k==5?new byte[0]:Arrays.copyOfRange(f,8,8+n));
+                if(k==5)log.accept("RX CONTROL: "+hex(f,8)+" type="+u(f[1])+" response="+u(f[3]));return new Frame(Arrays.copyOf(f,8),k==5?new byte[0]:Arrays.copyOfRange(f,8,8+n));
             }
             int count=link.read(buf,(int)Math.max(1,Math.min(150,end-now()))); if(count>0){rxLogBytes+=count;long stamp=now();if(stamp-lastRxLog>=250){log.accept("RX "+rxLogBytes+" bytes (batch): "+hex(Arrays.copyOf(buf,Math.min(count,48)),48));rxLogBytes=0;lastRxLog=stamp;}int oldLength=pending.length;pending=Arrays.copyOf(pending,oldLength+count);System.arraycopy(buf,0,pending,oldLength,count);if(pending.length>32768)throw new IOException("Frame buffer overflow");}
         }
@@ -47,11 +47,11 @@ public final class Ddcmp {
     private void ack() throws IOException {turn();send(control(1,rx,addr));}
     private Frame data(long end) throws IOException {
         while(now()<end){Frame f=receive((int)Math.min(15000,Math.max(1,end-now())));if(f==null)break;
-            if(f.control()){int cmd=u(f.head[1]);if(cmd==2)throw new IOException("Device NACK: "+(u(f.head[2])&63)); if(cmd==6)throw new IOException("Device restarted DDCMP session");continue;}
+            if(f.control()){int cmd=u(f.head[1]);if(cmd==3){log.accept("REP received · acknowledging last received sequence "+rx);ack();continue;}if(cmd==2)throw new IOException("Device NACK: "+(u(f.head[2])&63)); if(cmd==6)throw new IOException("Device restarted DDCMP session");continue;}
             if(f.ack()!=tx){log.accept("Unexpected response acknowledgement: "+f.ack());continue;}
             if(f.seq()==rx){ack();continue;}
             if(f.seq()!=((rx+1)&255))throw new IOException("DDCMP sequence mismatch");rx=f.seq();ack();return f;
-        }throw new IOException("Timeout waiting for DDCMP data");
+        }throw new IOException("Timeout waiting for DDCMP application response; inspect RX CONTROL frames");
     }
     private Frame command(byte[] b,int response) throws IOException {
         tx=(tx+1)&255;turn();send(frame(b,rx,tx,addr,false));Frame f=data(now()+15000);
