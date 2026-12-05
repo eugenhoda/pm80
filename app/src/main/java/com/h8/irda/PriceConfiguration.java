@@ -76,6 +76,16 @@ final class PriceConfiguration {
     if(!raw.matches("[0-9]{1,8}"))throw new IOException("Invalid price "+n);
     b.append("LC1*").append(list).append('*').append(ids.get(n)).append('*').append(raw).append("\r\n");
  }
+ static byte[] buildDirect(List<PricePlan.Row> rows)throws IOException{
+    Map<Integer,String> ids=new HashMap<>();for(int n=1;n<=100;n++){ids.put(n,Integer.toString(n));ids.put(n+100,Integer.toString(n));}
+    StringBuilder body=new StringBuilder("ST*001*0001\r\n");int count=1;
+    for(PricePlan.Row r:rows){if(r.price!=null){bank(body,ids,r.cash,0,r.price,0);count++;}if(r.keyPrice!=null){bank(body,ids,r.key,1,r.keyPrice,0);count++;}}
+    byte[] bytes=body.toString().getBytes(StandardCharsets.US_ASCII);
+    return ("DXS*H8IRDA0001*VA*V0/6*1\r\n"+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(bytes,0,bytes.length),count+2)).getBytes(StandardCharsets.US_ASCII);
+ }
+ static void verifyDirect(List<PricePlan.Row> rows,byte[] after)throws IOException{
+    Map<Integer,BigDecimal> actual=bankValues(after);for(PricePlan.Row r:rows){check(actual,r.cash,r.price,0);check(actual,r.key,r.keyPrice,0);}
+ }
  static void verifyBanks(List<PricePlan.Row> rows,byte[] before,byte[] after)throws IOException{
     if(!identity(before).equals(identity(after)))throw new IOException("Device identity changed");
     Map<Integer,BigDecimal> expected=bankValues(before),actual=bankValues(after);
