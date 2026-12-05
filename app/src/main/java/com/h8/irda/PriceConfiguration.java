@@ -87,7 +87,7 @@ final class PriceConfiguration {
     String text=new String(payload,StandardCharsets.US_ASCII);
     int st=text.indexOf("ST*001*0001\r\n"),end=text.indexOf("G85*",st);
     if(st<0||end<0)throw new IOException("Invalid configuration envelope");
-    String clock="IC5*"+time.format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd*HHmmss",Locale.ROOT))+"\r\n";
+    String clock="IC5*"+time.format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd*HHmm*ss",Locale.ROOT))+"\r\n";
     String body=text.substring(st,end)+clock;
     int count=body.split("\r\n").length;
     byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
@@ -106,6 +106,16 @@ final class PriceConfiguration {
        }catch(Exception ex){return "Clock not verified: invalid ID5";}
     }
     return "Clock not verified: ID5 absent";
+ }
+ static byte[] normalizeNative(byte[] data){
+    StringBuilder s=new StringBuilder();
+    for(String line:Eva.text(data).split("\\r\\n|\\r|\\n")){
+        if(line.startsWith("LC1*"))line="LA1"+line.substring(3);
+        else if(line.startsWith("IC4*"))line="ID4"+line.substring(3);
+        else if(line.startsWith("IC1*"))line="ID1"+line.substring(3);
+        s.append(line).append("\r\n");
+    }
+    return s.toString().getBytes(StandardCharsets.US_ASCII);
  }
  static String nativeReport(byte[] data){
     StringBuilder out=new StringBuilder("Native configuration · List 64\n");
