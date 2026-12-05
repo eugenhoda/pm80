@@ -126,7 +126,7 @@ public final class Ddcmp {
     }
     public byte[] readPriceConfiguration(boolean dynamic)throws IOException{
         if(dynamic)connectDynamic(5);else stack(0,10);
-        log.accept("START/STACK OK · requesting configuration list 64");return readConnected(64);
+        log.accept("START/STACK OK · requesting configuration list 64");Frame identity=command(who(),0xE0);log.accept("WHO response: "+hex(identity.body,64));try{return readList(64,3000);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;try{finishWrite();}catch(IOException ignored){}throw new IOException("C2 did not return native configuration List 64: "+ex.getMessage(),ex);}
     }
     private byte[] readConnected()throws IOException{return readConnected(2);}
     private byte[] readConnected(int list)throws IOException{

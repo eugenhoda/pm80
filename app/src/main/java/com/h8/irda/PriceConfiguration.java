@@ -107,6 +107,14 @@ final class PriceConfiguration {
     }
     return "Clock not verified: ID5 absent";
  }
+ static String nativeReport(byte[] data){
+    StringBuilder out=new StringBuilder("Native configuration · List 64\n");
+    for(String line:Eva.text(data).split("\\r\\n|\\r|\\n")){
+        if(line.matches("^(IC|ID|LC|PC|CC|CA15\\*|CA17\\*)[A-Z0-9*].*"))out.append(line).append('\n');
+    }
+    if(out.toString().equals("Native configuration · List 64\n"))out.append("No recognized configuration fields were returned.");
+    return out.toString();
+ }
  static String deviceReport(byte[] data){
     StringBuilder info=new StringBuilder(),tubes=new StringBuilder();
     for(String l:Eva.text(data).split("\\r\\n|\\r|\\n")){
