@@ -74,7 +74,7 @@ final class PriceConfiguration {
     if(!ids.containsKey(n))throw new IOException("Missing native selection "+n);
     String raw;try{raw=price.movePointRight(scale).toBigIntegerExact().toString();}catch(ArithmeticException e){throw new IOException("Price precision "+n);}
     if(!raw.matches("[0-9]{1,8}"))throw new IOException("Invalid price "+n);
-    b.append("PC7*").append(ids.get(n)).append('*').append(list==0?"CA":"DA").append('*').append(list).append('*').append(raw).append("\r\n");
+    b.append("LC1*").append(list).append('*').append(ids.get(n)).append('*').append(raw).append("\r\n");
  }
  static void verifyBanks(List<PricePlan.Row> rows,byte[] before,byte[] after)throws IOException{
     if(!identity(before).equals(identity(after)))throw new IOException("Device identity changed");

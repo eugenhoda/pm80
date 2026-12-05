@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
             byte[] baseline=priceConfiguration;
             priceConfiguration=null;
             byte[] payload=PriceConfiguration.buildBanks(rows,baseline);
-            log("WRITE PC7 · "+rows.size()+" changed selections · "+payload.length+" bytes");
+            log("WRITE LC1 · "+rows.size()+" changed selections · "+payload.length+" bytes");
             final byte[] after=new Ddcmp(link,1,this::log).writeAndVerify(payload,auto,PriceConfiguration.serial(baseline));
             PriceConfiguration.verifyBanks(rows,baseline,after);
             priceConfiguration=after;priceDeviceId=d.getDeviceId();

@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.h8.irda'
     compileSdk 35
-    defaultConfig { applicationId 'com.h8.irda'; minSdk 26; targetSdk 34; versionCode 24; versionName '0.23-lightning-session' }
+    defaultConfig { applicationId 'com.h8.irda'; minSdk 26; targetSdk 34; versionCode 25; versionName '0.24-lc1-price-write' }
     packaging { resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE*','META-INF/NOTICE*','org/bouncycastle/pqc/crypto/picnic/*'] } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

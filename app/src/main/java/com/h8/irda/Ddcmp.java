@@ -83,10 +83,9 @@ public final class Ddcmp {
     public void writeConfiguration(byte[] payload)throws IOException{writeConfiguration(payload,false,null);}
     public byte[] writeAndVerify(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{
         writeTransfer(payload,dynamic,expectedSerial);
-        log.accept("WRITE data acknowledged · attempting same-session List 2 verification");
-        try{return readList(2,1800);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;log.accept("Same-session verification unavailable: "+ex.getMessage());}
-        // Never repeat a write automatically. Close the old session before read-only retry.
-        try{finishWrite();}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;log.accept("FINISH not confirmed: "+ex.getMessage());}
+        log.accept("WRITE data acknowledged · FINISH before separate verification");
+        finishWrite();
+        // Never repeat a write automatically.
         if(dynamic){try{link.rate(2400);Thread.sleep(2500);return new Ddcmp(link,addr,log).readDynamic(5);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}catch(NoStackException ex){link.rate(2400);}}
         return new Ddcmp(link,addr,log).readAudit();
     }

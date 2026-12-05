@@ -49,4 +49,16 @@ public class ProtocolTest {
     @Test public void readUnknownLength()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,true,false),1,x->{}).readAudit());}
     @Test public void readAlternateLengthOrder()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,false,true),1,x->{}).readAudit());}
     @Test public void accessRejected()throws Exception{Sim s=new Sim(true,false,false);try{new Ddcmp(s,1,x->{}).readAudit();fail("Expected rejection");}catch(IOException e){assertTrue(e.getMessage().contains("rejected"));}assertEquals(Arrays.asList(0xe0),s.commands);}
+
+    @Test public void lc1DeltaPayload() throws Exception {
+        byte[] original=("ID1*12345678\r\nID4*0*1008\r\nLA1*0*3*50*0*0\r\nLA1*1*3*50*0*0\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        java.util.List<PricePlan.Row> desired=java.util.Collections.singletonList(new PricePlan.Row(3,103,new java.math.BigDecimal("10"),new java.math.BigDecimal("50")));
+        java.util.List<PricePlan.Row> delta=PriceConfiguration.changes(desired,original);
+        String payload=new String(PriceConfiguration.buildBanks(delta,original),java.nio.charset.StandardCharsets.US_ASCII);
+        assertTrue(payload.contains("LC1*0*3*10\r\n"));
+        assertFalse(payload.contains("LC1*1*3*"));
+        assertFalse(payload.contains("PC7*"));
+        assertTrue(payload.contains("SE*4*0001"));
+    }
+
 }
