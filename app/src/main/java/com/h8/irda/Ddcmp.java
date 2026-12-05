@@ -53,8 +53,9 @@ public final class Ddcmp {
             if(f.seq()!=((rx+1)&255))throw new IOException("DDCMP sequence mismatch");rx=f.seq();ack();return f;
         }throw new IOException("Timeout waiting for DDCMP application response; inspect RX CONTROL frames");
     }
-    private Frame command(byte[] b,int response) throws IOException {
-        tx=(tx+1)&255;turn();send(frame(b,rx,tx,addr,false));Frame f=data(now()+15000);
+    private Frame command(byte[] b,int response) throws IOException {return command(b,response,15000);}
+    private Frame command(byte[] b,int response,int timeout) throws IOException {
+        tx=(tx+1)&255;turn();send(frame(b,rx,tx,addr,false));Frame f=data(now()+timeout);
         if(f.body.length<3||u(f.body[0])!=0x88||u(f.body[1])!=response)throw new IOException("Unexpected command response");
         if(u(f.body[2])!=1)throw new IOException("Device rejected command 0x"+Integer.toHexString(response)+" status="+u(f.body[2])+" RX="+hex(f.body,64));return f;
     }
@@ -80,7 +81,17 @@ public final class Ddcmp {
         connectDynamic(maxCode);return readConnected();
     }
     public void writeConfiguration(byte[] payload)throws IOException{writeConfiguration(payload,false,null);}
-    public void writeConfiguration(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{
+    public byte[] writeAndVerify(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{
+        writeTransfer(payload,dynamic,expectedSerial);
+        log.accept("WRITE data acknowledged · attempting same-session List 2 verification");
+        try{return readList(2,1800);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;log.accept("Same-session verification unavailable: "+ex.getMessage());}
+        // Never repeat a write automatically. Close the old session before read-only retry.
+        try{finishWrite();}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;log.accept("FINISH not confirmed: "+ex.getMessage());}
+        if(dynamic){try{link.rate(2400);Thread.sleep(2500);return new Ddcmp(link,addr,log).readDynamic(5);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}catch(NoStackException ex){link.rate(2400);}}
+        return new Ddcmp(link,addr,log).readAudit();
+    }
+    public void writeConfiguration(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{writeTransfer(payload,dynamic,expectedSerial);finishWrite();}
+    private void writeTransfer(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{
         if(payload.length==0||payload.length>=65535)throw new IOException("Invalid configuration length");
         if(dynamic){try{connectDynamic(5);}catch(NoStackException ex){link.rate(2400);pending=new byte[0];rx=tx=0;stack(0,10);}}else stack(0,10);
         Frame ident=command(who(),0xE0);
@@ -98,8 +109,8 @@ public final class Ddcmp {
             send(frame(concat(bytes(0x99,block++&255),Arrays.copyOfRange(payload,offset,end)),rx,tx,addr,false));
             requireAck();
         }
-        tx=(tx+1)&255;turn();send(frame(bytes(0x77,0xFF),rx,tx,addr,false));requireAck();
     }
+    private void finishWrite()throws IOException{tx=(tx+1)&255;turn();send(frame(bytes(0x77,0xFF),rx,tx,addr,false));requireAck();}
     private void requireAck()throws IOException{
         long end=now()+15000;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;
             if(f.control()&&u(f.head[1])==2)throw new IOException("Device NACK");
@@ -121,7 +132,10 @@ public final class Ddcmp {
     private byte[] readConnected()throws IOException{return readConnected(2);}
     private byte[] readConnected(int list)throws IOException{
         log.accept("STACK received"); Frame identity=command(who(),0xE0); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
-        log.accept("READ E2 · list "+list+" · record 1");Frame reply=command(bytes(0x77,0xE2,0,list,1,0,0,0,0),0xE2);log.accept("READ reply: "+hex(reply.body,64));
+        return readList(list,15000);
+    }
+    private byte[] readList(int list,int responseTimeout)throws IOException{
+        log.accept("READ E2 · list "+list+" · record 1");Frame reply=command(bytes(0x77,0xE2,0,list,1,0,0,0,0),0xE2,responseTimeout);log.accept("READ reply: "+hex(reply.body,64));
         if(reply.body.length<9||u(reply.body[3])!=list||u(reply.body[4])!=1)throw new IOException("Unexpected list/record in READ reply");
         int length=(u(reply.body[7])<<8)|u(reply.body[8]); int alternate=u(reply.body[7])|(u(reply.body[8])<<8); log.accept("Declared length: "+length+" / alternate byte order: "+alternate+" (65535 = unknown)");
         if(length==0)throw new IOException("Device returned an empty audit"); ByteArrayOutputStream audit=new ByteArrayOutputStream();int block=0;
