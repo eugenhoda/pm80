@@ -83,6 +83,38 @@ final class PriceConfiguration {
     byte[] bytes=body.toString().getBytes(StandardCharsets.US_ASCII);
     return ("DXS*H8IRDA0001*VA*V0/6*1\r\n"+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(bytes,0,bytes.length),count+2)).getBytes(StandardCharsets.US_ASCII);
  }
+ static byte[] withClock(byte[] payload,java.time.LocalDateTime time)throws IOException{
+    String text=new String(payload,StandardCharsets.US_ASCII);
+    int st=text.indexOf("ST*001*0001\r\n"),end=text.indexOf("G85*",st);
+    if(st<0||end<0)throw new IOException("Invalid configuration envelope");
+    String clock="IC5*"+time.format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd*HHmmss",Locale.ROOT))+"\r\n";
+    String body=text.substring(st,end)+clock;
+    int count=body.split("\r\n").length;
+    byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
+    return (text.substring(0,st)+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(bytes,0,bytes.length),count+2)).getBytes(StandardCharsets.US_ASCII);
+ }
+ static String verifyClock(byte[] data,java.time.LocalDateTime sent){
+    for(String l:Eva.text(data).split("\\r\\n|\\r|\\n")){
+       if(!l.startsWith("ID5*"))continue;
+       try{
+          String[] r=l.split("\\*",-1);String date=r[1],time=r[2];
+          if(date.length()==6)date="20"+date;
+          if(time.length()==4)time+=r.length>3&&r[3].matches("[0-9]{1,2}")?String.format(Locale.ROOT,"%02d",Integer.parseInt(r[3])):"00";
+          java.time.LocalDateTime actual=java.time.LocalDateTime.parse(date+time,java.time.format.DateTimeFormatter.ofPattern("uuuuMMddHHmmss",Locale.ROOT));
+          long delta=Math.abs(java.time.Duration.between(actual,sent).getSeconds());
+          return delta<=120?"Clock verified (ID5): "+actual:"Clock mismatch (ID5): "+actual+" · expected near "+sent;
+       }catch(Exception ex){return "Clock not verified: invalid ID5";}
+    }
+    return "Clock not verified: ID5 absent";
+ }
+ static String deviceReport(byte[] data){
+    StringBuilder info=new StringBuilder(),tubes=new StringBuilder();
+    for(String l:Eva.text(data).split("\\r\\n|\\r|\\n")){
+        if(l.matches("^(ID1|ID2|ID4|ID5|ID7)\\*.*"))info.append(l).append('\n');
+        if(l.matches("^(CA15|CA17)\\*.*"))tubes.append(l).append('\n');
+    }
+    return "DEVICE / CLOCK\n"+(info.length()==0?"Not reported\n":info.toString())+"\nCOIN TUBES · native audit records\n"+(tubes.length()==0?"Not reported":tubes.toString());
+ }
  static void verifyDirect(List<PricePlan.Row> rows,byte[] after)throws IOException{
     Map<Integer,BigDecimal> actual=bankValues(after);for(PricePlan.Row r:rows){check(actual,r.cash,r.price,0);check(actual,r.key,r.keyPrice,0);}
  }

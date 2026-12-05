@@ -16,11 +16,13 @@ import java.math.BigDecimal;
 import org.json.*;
 
 final class PriceEditor {
- final Activity a; final LinearLayout page; final File dir; final EditText[] cash=new EditText[100],key=new EditText[100];final LinearLayout[] lines=new LinearLayout[100];final CheckBox sync;final EditText name,search;final TextView status; boolean updating; boolean direct; LinearLayout editorPanel; Button submit; Runnable resetSession; boolean busy;
+ final Activity a; final LinearLayout page; final File dir; final EditText[] cash=new EditText[100],key=new EditText[100];final LinearLayout[] lines=new LinearLayout[100];final CheckBox sync;final EditText name,search;final TextView status; boolean updating; boolean direct; final CheckBox autoClock; LinearLayout editorPanel; Button submit; Runnable resetSession; boolean busy;
  static final int BG=0xff101820,PANEL=0xff1c2a36,GREEN=0xff36d6a3,WHITE=0xffe8f0f5;
- PriceEditor(Activity a,LinearLayout page,Runnable importFile,Runnable files,java.util.function.Consumer<List<PricePlan.Row>> program,Runnable readPrices,Runnable resetSession){this.resetSession=resetSession;this.a=a;this.page=page;dir=new File(a.getFilesDir(),"price-plans");dir.mkdirs();label(page,"CONFIG · Currenza C2",21,GREEN);label(page,"100 × 2 · MONETA / CHIAVE",13,WHITE);
- LinearLayout toolbar=row(page);btn(toolbar,"READ",()->{resetSession.run();home();readPrices.run();},true);btn(toolbar,"NEW",()->{resetSession.run();home();wheel();},true);
- btn(page,"IMPORT JSON",()->{resetSession.run();home();importFile.run();},false);
+ PriceEditor(Activity a,LinearLayout page,Runnable importFile,Runnable files,java.util.function.Consumer<List<PricePlan.Row>> program,Runnable readPrices,Runnable resetSession,Runnable clockOnly,Runnable deviceInfo){this.resetSession=resetSession;this.a=a;this.page=page;dir=new File(a.getFilesDir(),"price-plans");dir.mkdirs();label(page,"CONFIG · Currenza C2",21,GREEN);label(page,"100 × 2 · MONETA / CHIAVE",13,WHITE);
+ LinearLayout toolbar=row(page);btn(toolbar,"READ",()->{if(busy)return;resetSession.run();home();readPrices.run();},true);btn(toolbar,"NEW",()->{if(busy)return;resetSession.run();home();wheel();},true);
+ btn(page,"IMPORT JSON",()->{if(busy)return;resetSession.run();home();importFile.run();},false);
+ autoClock=new CheckBox(a);autoClock.setText("Sync date & time with phone on WRITE");autoClock.setTextColor(WHITE);autoClock.setChecked(true);page.addView(autoClock);
+ btn(page,"DATE & TIME · SYNC NOW",clockOnly,false);btn(page,"DEVICE INFO / COIN TUBES",deviceInfo,false);
  status=label(page,"Ready · select READ or NEW",14,GREEN);
  editorPanel=new LinearLayout(a);editorPanel.setOrientation(1);page.addView(editorPanel);editorPanel.setVisibility(View.GONE);
  sync=new CheckBox(a);sync.setText("SYNC MONETA + CHIAVE");sync.setTextColor(WHITE);sync.setChecked(true);editorPanel.addView(sync);
@@ -34,7 +36,7 @@ final class PriceEditor {
  submit.setOnClickListener(v->{if(busy)return;try{program.accept(PricePlan.parse(json().toString()));}catch(Exception ex){status.setText(ex.getMessage());}});
  }
  void home(){direct=false;updating=true;for(int i=0;i<100;i++){cash[i].setText("");key[i].setText("");}sync.setChecked(false);for(EditText x:key)x.setEnabled(true);updating=false;editorPanel.setVisibility(View.GONE);status.setText("Ready · select READ or NEW");}
- void setBusy(boolean b){busy=b;submit.setEnabled(!b);}
+ void setBusy(boolean b){busy=b;submit.setEnabled(!b);autoClock.setEnabled(!b);}
  void done(String message){home();status.setText(message);}
  void wheel(){
     if(busy)return;
