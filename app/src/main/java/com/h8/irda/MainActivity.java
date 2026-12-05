@@ -140,7 +140,8 @@ public class MainActivity extends Activity {
             else after=new Ddcmp(link,1,this::log).readAudit();
             PriceConfiguration.verifyBanks(rows,baseline,after);
             priceConfiguration=after;priceDeviceId=d.getDeviceId();
-            runOnUiThread(()->{priceEditor.showNative(PriceRead.parse(after,false));priceEditor.status.setText("WRITE OK · verified");});
+            final byte[] verifiedData=after;
+            runOnUiThread(()->{priceEditor.showNative(PriceRead.parse(verifiedData,false));priceEditor.status.setText("WRITE OK · verified");});
             return;
         }
         if(passive){byte[] b=new byte[4096];long until=SystemClock.elapsedRealtime()+30000;while(SystemClock.elapsedRealtime()<until&&captured.size()<Ddcmp.MAX){int n=link.read(b,200);if(n>0){log("RX "+n+" bytes: "+Ddcmp.hex(Arrays.copyOf(b,n),80));runOnUiThread(()->setStatus("Reading • "+captured.size()+" bytes",true));}}byte[] data=captured.toByteArray();if(Eva.looksComplete(data))audit=data;else if(data.length==0)throw new IOException("No bytes received in passive mode");}
