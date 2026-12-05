@@ -53,6 +53,11 @@ final class PriceConfiguration {
     for(String l:Eva.text(data).split("\\r\\n|\\r|\\n"))if(l.startsWith("ID1*"))return l;
     throw new IOException("Device ID missing");
  }
+ static String serial(byte[] data)throws IOException{
+    String[] fields=identity(data).split("\\*",-1);
+    if(fields.length<2||!fields[1].matches("[A-Za-z0-9]{1,8}"))throw new IOException("Unsupported device serial; cannot confirm write target");
+    return fields[1];
+ }
  static byte[] buildBanks(List<PricePlan.Row> rows,byte[] baseline)throws IOException{
     identity(baseline);int scale=-1;Map<Integer,String> ids=new HashMap<>();
     for(String l:Eva.text(baseline).split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);
@@ -75,7 +80,7 @@ final class PriceConfiguration {
     if(!identity(before).equals(identity(after)))throw new IOException("Device identity changed");
     Map<Integer,BigDecimal> expected=bankValues(before),actual=bankValues(after);
     for(PricePlan.Row r:rows){if(r.price!=null)expected.put(r.cash,r.price);if(r.keyPrice!=null)expected.put(r.key,r.keyPrice);}
-    for(Map.Entry<Integer,BigDecimal> x:expected.entrySet())if(!actual.containsKey(x.getKey())||actual.get(x.getKey()).compareTo(x.getValue())!=0)throw new IOException("Readback mismatch: "+x.getKey());
+    for(Map.Entry<Integer,BigDecimal> x:expected.entrySet())if(!actual.containsKey(x.getKey())||actual.get(x.getKey()).compareTo(x.getValue())!=0)throw new IOException("Readback mismatch: "+x.getKey()+" expected="+x.getValue()+" actual="+actual.get(x.getKey()));
  }
  static void check(Map<Integer,BigDecimal> found,int n,BigDecimal wanted,int scale)throws IOException{if(wanted!=null&&(found.get(n)==null||found.get(n).movePointLeft(scale).compareTo(wanted)!=0))throw new IOException("Readback mismatch: "+n);}
 }

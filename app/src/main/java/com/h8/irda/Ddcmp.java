@@ -70,7 +70,7 @@ public final class Ddcmp {
     private void connectDynamic(int maxCode)throws IOException{
         link.rate(2400);pending=new byte[0];rx=tx=0;
         Frame f=stack(maxCode,3);
-        int slave=u(f.head[3]),echo=u(f.head[4]);
+        int slave=u(f.head[3]),echo=u(f.head[4]);log.accept("STACK speed offer: slave="+slave+" master="+echo);
         int chosen=slave>=2&&slave<=8&&echo>=2&&echo<=8?Math.min(maxCode,Math.min(slave,echo)):2;
         if(chosen>2){turn();link.rate(RATES[chosen]);pending=new byte[0];turn();stack(0,3);}
         log.accept("Negotiated baud: "+RATES[chosen]);
@@ -79,13 +79,19 @@ public final class Ddcmp {
         if(maxCode<2||maxCode>8)throw new IOException("Invalid maximum baud");
         connectDynamic(maxCode);return readConnected();
     }
-    public void writeConfiguration(byte[] payload)throws IOException{
+    public void writeConfiguration(byte[] payload)throws IOException{writeConfiguration(payload,false,null);}
+    public void writeConfiguration(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{
         if(payload.length==0||payload.length>=65535)throw new IOException("Invalid configuration length");
-        boolean connected=false;
-        for(int i=0;i<10&&!connected;i++){send(control(6,0,addr));long end=now()+250;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;if(f.control()&&u(f.head[1])==7){connected=true;break;}}}
-        if(!connected)throw new IOException("No STACK reply");
-        command(who(),0xE0);
-        command(bytes(0x77,0xE3,0,64,payload.length>>>8,payload.length&255),0xE3);
+        if(dynamic){try{connectDynamic(5);}catch(NoStackException ex){link.rate(2400);pending=new byte[0];rx=tx=0;stack(0,10);}}else stack(0,10);
+        Frame ident=command(who(),0xE0);
+        if(expectedSerial!=null){
+            if(ident.body.length<15)throw new IOException("Cannot verify target serial");
+            String serial=new String(ident.body,7,8,java.nio.charset.StandardCharsets.US_ASCII).trim();
+            if(!serial.replaceFirst("^0+(?!$)","").equals(expectedSerial.replaceFirst("^0+(?!$)","")))throw new IOException("Different payment system; read configuration again");
+        }
+        log.accept("E3 length (LS first): "+payload.length);
+        Frame accepted=command(bytes(0x77,0xE3,0,64,payload.length&255,payload.length>>>8),0xE3);
+        log.accept("E3 response: "+hex(accepted.body,32));
         int block=0;
         for(int offset=0;offset<payload.length;offset+=224){
             int end=Math.min(payload.length,offset+224);tx=(tx+1)&255;turn();

@@ -133,9 +133,11 @@ public class MainActivity extends Activity {
             priceConfiguration=null;
             byte[] payload=PriceConfiguration.buildBanks(rows,baseline);
             log("WRITE PC7 · "+rows.size()+" changed selections · "+payload.length+" bytes");
-            new Ddcmp(link,1,this::log).writeConfiguration(payload);
-            log("WRITE acknowledged · verifying LA1");
-            byte[] after=new Ddcmp(link,1,this::log).readAudit();
+            new Ddcmp(link,1,this::log).writeConfiguration(payload,auto,PriceConfiguration.serial(baseline));
+            log("WRITE transport acknowledged · verifying LA1 at negotiated speed");
+            byte[] after;
+            if(auto){try{after=new Ddcmp(link,1,this::log).readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);after=new Ddcmp(link,1,this::log).readAudit();}}
+            else after=new Ddcmp(link,1,this::log).readAudit();
             PriceConfiguration.verifyBanks(rows,baseline,after);
             priceConfiguration=after;priceDeviceId=d.getDeviceId();
             runOnUiThread(()->{priceEditor.showNative(PriceRead.parse(after,false));priceEditor.status.setText("WRITE OK · verified");});
