@@ -28,6 +28,7 @@ final class PriceEditor {
  btn(bar,"READ",()->{if(busy)return;if(staged!=null){new AlertDialog.Builder(a).setMessage("Discard staged changes and read again?").setNegativeButton("Cancel",null).setPositiveButton("Read",(x,y)->{resetSession.run();home();deviceInfo.run();}).show();}else{resetSession.run();home();deviceInfo.run();}},true);
  label(c2,"Currenza C2",25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);
  summary=label(card(c2,PANEL),"Align IrDA and press READ",15,WHITE);
+ status=label(c2,"Ready",14,GREEN);
  sections=new LinearLayout(a);sections.setOrientation(1);c2.addView(sections);sections.setVisibility(View.GONE);
  actionCard(sections,"Configure prices","Full 100 × 2 table · save locally","sliders",()->openPrices());
  actionCard(sections,"Configure coins","Currency · acceptance · limits","cpu",()->detailPage("Configure coins",fields("^(ID4|IC4|CA1[0-4]|CC[0-9]+)\\*.*","Coin acceptance and credit limits not verified for IrDA writing.")));
@@ -39,7 +40,6 @@ final class PriceEditor {
  actionCard(c2,"Read prices / basic device data","Compatibility read · List 2, no sales displayed","scan",()->{if(busy)return;resetSession.run();home();readPrices.run();});
  actionCard(c2,"Direct price entry","NEW · no initial read","plus",()->{if(busy)return;resetSession.run();home();sections.setVisibility(View.VISIBLE);direct=true;openPrices();wheel();});
  actionCard(c2,"IMPORT JSON","Load price configuration","file",()->{if(busy)return;resetSession.run();home();importFile.run();});
- status=label(c2,"Ready",14,GREEN);
  detail=new LinearLayout(a);detail.setOrientation(1);page.addView(detail);
  priceHost=new LinearLayout(a);priceHost.setOrientation(1);page.addView(priceHost);
  LinearLayout ph=row(priceHost);btn(ph,"‹ C2",()->show(c2),true);btn(ph,"NEW",()->wheel(),true);
