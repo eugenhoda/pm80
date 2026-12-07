@@ -16,7 +16,7 @@ import java.math.BigDecimal;
 import org.json.*;
 
 final class PriceEditor {
- final Activity a; final LinearLayout page; final File dir; final EditText[] cash=new EditText[100],key=new EditText[100];final LinearLayout[] lines=new LinearLayout[100];final CheckBox sync;final EditText name,search;final TextView status; boolean updating; boolean direct; final CheckBox autoClock; boolean clockAuto=true; LinearLayout editorPanel; Button submit; Runnable resetSession; boolean busy; LinearLayout systems,c2,sections,detail,priceHost; TextView summary; byte[] sessionData; String source=""; List<PricePlan.Row> staged=null; ScrollView logs; boolean selected; Runnable readPricesAction;
+ final Activity a; final LinearLayout page; final File dir; final EditText[] cash=new EditText[100],key=new EditText[100];final LinearLayout[] lines=new LinearLayout[100];final CheckBox sync;final EditText name,search;final TextView status; boolean updating; boolean direct; final CheckBox autoClock; boolean clockAuto=true; LinearLayout editorPanel; Button submit; Runnable resetSession; boolean busy; LinearLayout systems,c2,sections,detail,priceHost; TextView summary; byte[] sessionData; String source=""; List<PricePlan.Row> staged=null; ScrollView logs; boolean selected; Runnable readPricesAction; LinearLayout configMenu; Runnable logAction=()->{}; Runnable writeAction; TextView serialLabel; boolean hasPriceBaseline;
  static final int BG=0xff101820,PANEL=0xff1c2a36,GREEN=0xff36d6a3,WHITE=0xffe8f0f5;
  PriceEditor(Activity a,LinearLayout page,Runnable importFile,Runnable files,java.util.function.Consumer<List<PricePlan.Row>> program,Runnable readPrices,Runnable resetSession,Runnable clockOnly,Runnable deviceInfo){this.resetSession=resetSession;this.a=a;this.page=page;dir=new File(a.getFilesDir(),"price-plans");dir.mkdirs();this.readPricesAction=readPrices;
  systems=new LinearLayout(a);systems.setOrientation(1);page.addView(systems);
@@ -24,26 +24,36 @@ final class PriceEditor {
  actionCard(systems,"Currenza C2","IrDA · EVA-DTS","cpu",()->{selected=true;show(c2);});
  actionCard(systems,"WorldKey Lite","Separate module · not enabled","file",()->{selected=false;detailPage("WorldKey Lite","Protocol support pending. No C2 commands will be sent.");});
  c2=new LinearLayout(a);c2.setOrientation(1);page.addView(c2);
- LinearLayout bar=row(c2);btn(bar,"‹ Systems",()->leaveSystems(),true);
- btn(bar,"READ",()->{if(busy)return;if(staged!=null){new AlertDialog.Builder(a).setMessage("Discard staged changes and read again?").setNegativeButton("Cancel",null).setPositiveButton("Read",(x,y)->{resetSession.run();home();deviceInfo.run();}).show();}else{resetSession.run();home();deviceInfo.run();}},true);
- label(c2,"Currenza C2",25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);
- summary=label(card(c2,PANEL),"Align IrDA and press READ",15,WHITE);
- status=label(c2,"Ready",14,GREEN);
- sections=new LinearLayout(a);sections.setOrientation(1);c2.addView(sections);sections.setVisibility(View.GONE);
- actionCard(sections,"Configure prices","Full 100 × 2 table · save locally","sliders",()->openPrices());
- actionCard(sections,"Configure coins","Currency · acceptance · limits","cpu",()->detailPage("Configure coins",fields("^(ID4|IC4|CA1[0-4]|CC[0-9]+)\\*.*","Coin acceptance and credit limits not verified for IrDA writing.")));
- actionCard(sections,"Configure tubes","A–F · reported tube records","cpu",()->detailPage("Configure tubes",fields("^(CA15|CA17|CC[0-9]+)\\*.*","Tube assignment, maximum capacity and reserve are not yet verified for IrDA writing.")));
+ LinearLayout bar=row(c2);btn(bar,"‹ Systems",()->leaveSystems(),true);btn(bar,"Logs",()->logAction.run(),true);
+ label(c2,"Currenza C2",27,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);
+ LinearLayout device=card(c2,PANEL);heading(device,"cpu","NRI / SUZOHAPP");
+ serialLabel=label(device,"Device not read",13,0xff93a4b1);
+ summary=label(device,"Ready to connect",15,WHITE);
+ status=label(c2,"",13,GREEN);status.setVisibility(View.GONE);
+ sections=new LinearLayout(a);sections.setOrientation(1);c2.addView(sections);
  autoClock=new CheckBox(a);autoClock.setText("Synchronize with phone on WRITE");autoClock.setTextColor(WHITE);autoClock.setChecked(true);autoClock.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));
- actionCard(sections,"Date & Time","Phone system clock","calendar",()->{detailPage("Date & Time",fields("^(ID5|IC5)\\*.*","Clock not reported"));label(detail,"Phone: "+java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")),16,GREEN);if(autoClock.getParent()!=null)((ViewGroup)autoClock.getParent()).removeView(autoClock);detail.addView(autoClock);btn(detail,"SAVE CLOCK SETTINGS",()->show(c2),false);});
- actionCard(sections,"Software & Firmware","Reported module versions","cpu",()->detailPage("Software & Firmware",fields("^(ID1|ID2|ID7|IC1|IC2|IC7)\\*.*","Module versions not reported. Firmware flashing disabled until verified.")));
- btn(sections,"WRITE CONFIGURATION",()->{if(busy)return;new AlertDialog.Builder(a).setTitle("Write configuration").setMessage((staged==null?"No staged prices":staged.size()+" staged price rows")+(autoClock.isChecked()?"\nPhone clock synchronization enabled":"\nClock unchanged")).setNegativeButton("Cancel",null).setPositiveButton("Write",(x,y)->{if(staged!=null)program.accept(staged);else if(autoClock.isChecked())clockOnly.run();else status.setText("No changes");}).show();},false);
- actionCard(c2,"Read prices / basic device data","Compatibility read · List 2, no sales displayed","scan",()->{if(busy)return;resetSession.run();home();readPrices.run();});
- actionCard(c2,"Direct price entry","NEW · no initial read","plus",()->{if(busy)return;resetSession.run();home();sections.setVisibility(View.VISIBLE);direct=true;openPrices();wheel();});
- actionCard(c2,"IMPORT JSON","Load price configuration","file",()->{if(busy)return;resetSession.run();home();importFile.run();});
+ Runnable readDevice=()->{if(busy)return;Runnable go=()->{resetSession.run();home();readPrices.run();};if(staged!=null)new AlertDialog.Builder(a).setMessage("Discard staged changes and read again?").setNegativeButton("Cancel",null).setPositiveButton("Read",(x,y)->go.run()).show();else go.run();};
+ writeAction=()->{if(busy)return;if(staged==null&&!autoClock.isChecked()){Toast.makeText(a,"No changes",Toast.LENGTH_SHORT).show();return;}if(staged==null&&sessionData==null){Toast.makeText(a,"Read the device or prepare prices first",Toast.LENGTH_SHORT).show();return;}new AlertDialog.Builder(a).setTitle("Write configuration").setMessage((staged==null?"Clock only":staged.size()+" staged price rows · only changes transmitted")+(autoClock.isChecked()?"\nSync phone clock":"\nClock unchanged")).setNegativeButton("Cancel",null).setPositiveButton("Write",(x,y)->{if(staged!=null)program.accept(staged);else clockOnly.run();}).show();};
+ LinearLayout primary=row(sections);tile(primary,"READ","scan",true,readDevice);tile(primary,"WRITE","upload",false,()->writeAction.run());
+ LinearLayout secondary=row(sections);tile(secondary,"CONFIG","sliders",false,()->show(configMenu));tile(secondary,"FILES","folder",false,()->files.run());
+ label(sections,"Configuration",20,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);
+ LinearLayout grid1=row(sections);smallTile(grid1,"Prices","sliders",()->openPriceOptions());smallTile(grid1,"Clock / Date","calendar",()->clockPage());
+ LinearLayout grid2=row(sections);smallTile(grid2,"Tubes","tubes",()->tubePage());smallTile(grid2,"Limits","sliders",()->limitsPage());
+ LinearLayout grid3=row(sections);smallTile(grid3,"Version","cpu",()->versionPage());smallTile(grid3,"Advanced","terminal",()->show(configMenu));
+ configMenu=new LinearLayout(a);configMenu.setOrientation(1);page.addView(configMenu);
+ btn(configMenu,"‹ C2",()->show(c2),false);label(configMenu,"Configuration",25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);
+ actionCard(configMenu,"Prices","Full price table · new · import JSON","sliders",()->openPriceOptions());
+ actionCard(configMenu,"Clock / Date","Phone synchronization","calendar",()->clockPage());
+ actionCard(configMenu,"Coins","Reported currency and coin records","cpu",()->coinPage());
+ actionCard(configMenu,"Tubes","Reported tube inventory","tubes",()->tubePage());
+ actionCard(configMenu,"Limits","Maximum credit and change","sliders",()->limitsPage());
+ actionCard(configMenu,"Version / Firmware","Reported module information","cpu",()->versionPage());
+ actionCard(configMenu,"Native configuration discovery","Request List 64","scan",()->{if(staged!=null){Toast.makeText(a,"Save or write staged prices first",Toast.LENGTH_LONG).show();return;}deviceInfo.run();});
+ actionCard(configMenu,"Logs","View / export diagnostics","terminal",()->logAction.run());
  detail=new LinearLayout(a);detail.setOrientation(1);page.addView(detail);
  priceHost=new LinearLayout(a);priceHost.setOrientation(1);page.addView(priceHost);
- LinearLayout ph=row(priceHost);btn(ph,"‹ C2",()->show(c2),true);btn(ph,"NEW",()->wheel(),true);
- label(priceHost,"Configure prices",25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);
+ LinearLayout ph=row(priceHost);btn(ph,"‹ C2",()->show(c2),true);btn(ph,"NEW",()->wheel(),true);btn(ph,"IMPORT",()->{if(staged!=null){Toast.makeText(a,"Write or discard staged changes first",Toast.LENGTH_LONG).show();return;}resetSession.run();home();importFile.run();},true);
+ label(priceHost,"Prices",25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);btn(priceHost,"SAVE CHANGES",()->submit.performClick(),false);
  editorPanel=card(priceHost,PANEL);
  sync=new CheckBox(a);sync.setText("SYNC MONETA + CHIAVE");sync.setTextColor(WHITE);sync.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));sync.setChecked(true);editorPanel.addView(sync);
  search=edit(editorPanel,"Kërko linjën",false);LinearLayout header=row(editorPanel);cell(header,"MONETA",1);cell(header,"ALL",1.4f);cell(header,"CHIAVE",1);cell(header,"ALL",1.4f);
@@ -53,19 +63,27 @@ final class PriceEditor {
  search.addTextChangedListener(watch(()->{String q=search.getText().toString().trim();for(int i=0;i<100;i++)lines[i].setVisibility(q.isEmpty()||String.format(Locale.ROOT,"%02d",i+1).contains(q)||Integer.toString(i+101).contains(q)?View.VISIBLE:View.GONE);}));
  name=edit(editorPanel,"Emri i file",false);name.setVisibility(View.GONE);
  submit=new Button(a);submit.setText("SAVE CHANGES LOCALLY");submit.setTextColor(BG);submit.setBackground(rounded(GREEN,0));submit.setAllCaps(false);submit.setTextSize(16);editorPanel.addView(submit,new LinearLayout.LayoutParams(-1,dp(54)));
- submit.setOnClickListener(v->{if(busy)return;try{staged=PricePlan.parse(json().toString());status.setText("Price changes staged · use WRITE CONFIGURATION");summary.setText("Configuration ready · "+staged.size()+" price rows staged");show(c2);}catch(Exception ex){Toast.makeText(a,ex.getMessage(),Toast.LENGTH_LONG).show();}});
+ submit.setOnClickListener(v->{if(busy)return;try{staged=PricePlan.parse(json().toString());status.setText("Price changes staged");summary.setText(staged.size()+" price rows staged · ready to WRITE");show(c2);}catch(Exception ex){Toast.makeText(a,ex.getMessage(),Toast.LENGTH_LONG).show();}});
  show(systems);
  }
- void show(LinearLayout target){for(LinearLayout p:new LinearLayout[]{systems,c2,detail,priceHost})if(p!=null)p.setVisibility(p==target?View.VISIBLE:View.GONE);if(logs!=null)logs.setVisibility(target==c2?View.VISIBLE:View.GONE);}
+ void show(LinearLayout target){for(LinearLayout p:new LinearLayout[]{systems,c2,detail,priceHost,configMenu})if(p!=null)p.setVisibility(p==target?View.VISIBLE:View.GONE);if(logs!=null)logs.setVisibility(View.GONE);ViewParent parent=page.getParent();while(parent!=null&&!(parent instanceof ScrollView))parent=parent.getParent();if(parent instanceof ScrollView){final ScrollView sc=(ScrollView)parent;sc.post(()->sc.scrollTo(0,0));}}
  void attachLogs(ScrollView sc){logs=sc;sc.setVisibility(View.GONE);}
  void leaveSystems(){if(busy)return;Runnable go=()->{resetSession.run();home();selected=false;show(systems);};if(staged!=null)new AlertDialog.Builder(a).setMessage("Discard staged changes?").setNegativeButton("Cancel",null).setPositiveButton("Discard",(x,y)->go.run()).show();else go.run();}
  void openPrices(){if(busy)return;show(priceHost);editorPanel.setVisibility(View.VISIBLE);}
+ void openPriceOptions(){if(hasPriceBaseline||direct||staged!=null){openPrices();return;}new AlertDialog.Builder(a).setTitle("Prices").setItems(new String[]{"Read existing prices","New direct price"},(x,i)->{if(i==0)readPricesAction.run();else{resetSession.run();home();direct=true;openPrices();wheel();}}).show();}
+ void clockPage(){detailPage("Clock / Date",fields("^(ID5|IC5)\\*.*","Device clock is shown only when reported."));label(detail,"Phone: "+java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")),16,GREEN);if(autoClock.getParent()!=null)((ViewGroup)autoClock.getParent()).removeView(autoClock);detail.addView(autoClock);btn(detail,"SAVE SETTINGS",()->show(c2),false);}
+ void tubePage(){detailPage("Tubes",fields("^(CA15|CA17)\\*.*","Coin counts may be aggregated by denomination. Individual tube limits are not verified for writing."));}
+ void coinPage(){detailPage("Coins",fields("^(ID4|IC4|CA1[0-4]|CC[0-9]+)\\*.*","Reported records only."));}
+ void limitsPage(){detailPage("Limits","Maximum credit, maximum change and filling limits: native write commands not verified.");}
+ void versionPage(){detailPage("Version / Firmware",fields("^(ID1|ID2|ID7|IC1|IC2|IC7)\\*.*","Firmware flashing is not enabled."));}
+ void smallTile(LinearLayout parent,String title,String icon,Runnable action){LinearLayout p=new LinearLayout(a);p.setGravity(Gravity.CENTER_VERTICAL);p.setPadding(dp(8),dp(8),dp(6),dp(8));p.setBackground(rounded(PANEL,0xff30434e));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(66),1);lp.setMargins(dp(3),dp(4),dp(3),dp(4));parent.addView(p,lp);p.addView(new Glyph(a,icon,GREEN),new LinearLayout.LayoutParams(dp(23),dp(23)));TextView tv=label(p,title,14,WHITE);tv.setTypeface(null,android.graphics.Typeface.BOLD);p.setOnClickListener(v->{if(!busy)action.run();});p.setFocusable(true);}
+
  String fields(String regex,String warning){StringBuilder out=new StringBuilder();if(sessionData!=null)for(String l:Eva.text(sessionData).split("\\r\\n|\\r|\\n"))if(l.matches(regex))out.append(l).append('\n');return (out.length()==0?"Not reported":out.toString())+"\n\n"+warning;}
  void detailPage(String title,String value){detail.removeAllViews();btn(detail,"‹ Back",()->show(selected?c2:systems),false);label(detail,title,25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);label(card(detail,PANEL),value,15,WHITE).setTextIsSelectable(true);show(detail);}
- void session(byte[] data,String origin){selected=true;sessionData=data.clone();source=origin;sections.setVisibility(View.VISIBLE);summary.setText(origin+"\n"+fields("^(ID1|ID2|ID4|ID5|ID7)\\*.*","Only reported fields shown"));show(c2);}
- void home(){staged=null;sessionData=null;source="";sections.setVisibility(View.GONE);summary.setText("Align IrDA and press READ");direct=false;updating=true;for(int i=0;i<100;i++){cash[i].setText("");key[i].setText("");}sync.setChecked(false);for(EditText x:key)x.setEnabled(true);updating=false;editorPanel.setVisibility(View.GONE);status.setText("Ready · select READ or NEW");}
+ void session(byte[] data,String origin){selected=true;sessionData=data.clone();source=origin;sections.setVisibility(View.VISIBLE);summary.setText("READ OK · "+(origin.contains("64")?"Native configuration":"Prices and basic data"));try{serialLabel.setText("Serial: "+PriceConfiguration.serial(PriceConfiguration.normalizeNative(data)));}catch(Exception ex){serialLabel.setText("Serial not reported");}show(c2);}
+ void home(){staged=null;sessionData=null;source="";sections.setVisibility(View.VISIBLE);hasPriceBaseline=false;serialLabel.setText("Device not read");summary.setText("Ready to connect");direct=false;updating=true;for(int i=0;i<100;i++){cash[i].setText("");key[i].setText("");}sync.setChecked(false);for(EditText x:key)x.setEnabled(true);updating=false;editorPanel.setVisibility(View.GONE);status.setText("Ready · select READ or NEW");}
  void setBusy(boolean b){busy=b;submit.setEnabled(!b);autoClock.setEnabled(!b);}
- void done(String message){home();status.setText(message);summary.setText(message);show(c2);}
+ void done(String message){home();status.setText(message);summary.setText(message.replace(" · ready for next machine","\nReady for next machine"));show(c2);}
  void wheel(){
     if(busy)return;
     LinearLayout p=new LinearLayout(a);p.setOrientation(1);p.setBackgroundColor(BG);p.setPadding(dp(16),dp(12),dp(16),dp(12));
@@ -83,7 +101,7 @@ final class PriceEditor {
        int n=selection.getValue()-1;updating=true;sync.setChecked(false);for(EditText x:key)x.setEnabled(true);if(moneta.isChecked())cash[n].setText(""+price.getValue());if(chiave.isChecked())key[n].setText(""+price.getValue());updating=false;editorPanel.setVisibility(View.VISIBLE);status.setText("Direct mode · only entered prices"); 
     }).show();
  }
- void showNative(PriceRead report){direct=false;
+ void showNative(PriceRead report){direct=false;hasPriceBaseline=true;
     try{List<PricePlan.Row> rows=report.rows();load(rows,"");updating=true;sync.setChecked(false);for(EditText field:key)field.setEnabled(true);updating=false;status.setText(rows.size()+" selections loaded · save locally then WRITE");}catch(Exception ex){status.setText(report.summary()+" · "+ex.getMessage());}
 
  }
@@ -91,7 +109,7 @@ final class PriceEditor {
  LinearLayout card(LinearLayout parent,int color){LinearLayout p=new LinearLayout(a);p.setOrientation(1);p.setPadding(dp(14),dp(12),dp(14),dp(12));p.setBackground(rounded(color,0));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(7);lp.bottomMargin=dp(5);parent.addView(p,lp);return p;}
  void heading(LinearLayout p,String icon,String title){LinearLayout r=row(p);r.addView(new Glyph(a,icon,GREEN),new LinearLayout.LayoutParams(dp(29),dp(29)));TextView tv=label(r,title,16,WHITE);tv.setTypeface(null,android.graphics.Typeface.BOLD);}
  void actionCard(LinearLayout parent,String title,String subtitle,String icon,Runnable action){LinearLayout p=card(parent,PANEL);LinearLayout r=row(p);r.addView(new Glyph(a,icon,GREEN),new LinearLayout.LayoutParams(dp(26),dp(26)));LinearLayout body=new LinearLayout(a);body.setOrientation(1);LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-2,1);bp.leftMargin=dp(8);r.addView(body,bp);TextView t=label(body,title,15,WHITE);t.setTypeface(null,android.graphics.Typeface.BOLD);label(body,subtitle,12,0xff93a4b1);r.addView(new Glyph(a,"chevron",0xff93a4b1),new LinearLayout.LayoutParams(dp(20),dp(24)));p.setOnClickListener(v->{if(!busy)action.run();});p.setFocusable(true);}
- void tile(LinearLayout parent,String title,String icon,boolean primary,Runnable action){LinearLayout p=new LinearLayout(a);p.setOrientation(1);p.setGravity(Gravity.CENTER);p.setBackground(rounded(primary?GREEN:0xff243741,0));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(108),1);lp.setMargins(dp(3),dp(7),dp(3),dp(5));parent.addView(p,lp);p.addView(new Glyph(a,icon,primary?BG:GREEN),new LinearLayout.LayoutParams(dp(36),dp(36)));TextView tv=label(p,title,17,primary?BG:WHITE);tv.setTypeface(null,android.graphics.Typeface.BOLD);p.setOnClickListener(v->{if(!busy)action.run();});p.setFocusable(true);p.setContentDescription(title);}
+ void tile(LinearLayout parent,String title,String icon,boolean primary,Runnable action){LinearLayout p=new LinearLayout(a);p.setOrientation(1);p.setGravity(Gravity.CENTER);p.setBackground(rounded(primary?GREEN:0xff243741,0));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(82),1);lp.setMargins(dp(3),dp(7),dp(3),dp(5));parent.addView(p,lp);p.addView(new Glyph(a,icon,primary?BG:GREEN),new LinearLayout.LayoutParams(dp(28),dp(28)));TextView tv=label(p,title,17,primary?BG:WHITE);tv.setTypeface(null,android.graphics.Typeface.BOLD);p.setOnClickListener(v->{if(!busy)action.run();});p.setFocusable(true);p.setContentDescription(title);}
  static final class Glyph extends View{
     String kind;int color;final android.graphics.Paint pen=new android.graphics.Paint(3);
     Glyph(Context c,String kind,int color){super(c);this.kind=kind;this.color=color;}
@@ -103,6 +121,8 @@ final class PriceEditor {
        case "calendar":c.drawRoundRect(3,5,21,21,2,2,pen);c.drawLine(7,3,7,7,pen);c.drawLine(17,3,17,7,pen);c.drawLine(3,10,21,10,pen);c.drawCircle(13,15,3,pen);c.drawLine(13,13,13,15,pen);c.drawLine(13,15,15,16,pen);break;
        case "cpu":c.drawRoundRect(5,5,19,19,2,2,pen);c.drawRect(9,9,15,15,pen);for(int n=8;n<=16;n+=4){c.drawLine(n,2,n,5,pen);c.drawLine(n,19,n,22,pen);c.drawLine(2,n,5,n,pen);c.drawLine(19,n,22,n,pen);}break;
        case "chevron":c.drawLine(9,6,15,12,pen);c.drawLine(15,12,9,18,pen);break;
+       case "upload":c.drawLine(12,3,12,16,pen);c.drawLine(7,8,12,3,pen);c.drawLine(12,3,17,8,pen);c.drawLine(4,15,4,21,pen);c.drawLine(4,21,20,21,pen);c.drawLine(20,21,20,15,pen);break;
+       case "tubes":for(int j=3;j<=17;j+=7)c.drawRoundRect(j,4,j+4,21,1,1,pen);break;
        case "terminal":c.drawRoundRect(3,4,21,20,2,2,pen);c.drawLine(7,8,11,12,pen);c.drawLine(11,12,7,16,pen);c.drawLine(13,16,17,16,pen);break;
        case "folder":c.drawRoundRect(3,7,21,20,2,2,pen);c.drawLine(3,7,3,4,pen);c.drawLine(3,4,10,4,pen);c.drawLine(10,4,13,7,pen);break;
        case "sliders":for(int n=6;n<=18;n+=6)c.drawLine(n,3,n,21,pen);c.drawCircle(6,9,2,pen);c.drawCircle(12,15,2,pen);c.drawCircle(18,7,2,pen);break;
