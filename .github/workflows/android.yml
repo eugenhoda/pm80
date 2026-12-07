@@ -1,7 +1,7 @@
-name: Android APK
+name: C2 TEST v1
 on:
   push:
-    branches: [main]
+    branches: [c2-test-v1]
   workflow_dispatch:
 permissions:
   contents: write
@@ -26,13 +26,13 @@ jobs:
       - name: Verify APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/H8-IrDA-Service.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/H8-IrDA-Service.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/C2-TEST-v1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/C2-TEST-v1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: H8-IrDA-Service-APK
-          path: dist/H8-IrDA-Service.apk
+          name: C2-TEST-v1-APK
+          path: dist/C2-TEST-v1.apk
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/H8-IrDA-Service.apk --target "$GITHUB_SHA" --title "H8 IrDA Service v0.9" --notes "Test APK" --prerelease
+        run: gh release create "c2-test-v1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/C2-TEST-v1.apk --target "$GITHUB_SHA" --title "C2 TEST v1 (independent read-only app)" --notes "Diagnostic APK; separate Android application ID. H8 main unchanged." --prerelease --latest=false

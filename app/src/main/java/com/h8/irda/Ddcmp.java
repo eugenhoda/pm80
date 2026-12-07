@@ -124,6 +124,15 @@ public final class Ddcmp {
         if(!connected)throw new NoStackException();
         return readConnected();
     }
+    // C2 TEST: use the original transport and read-only requests, retaining the complete WHO response.
+    public byte[] discover(int list,boolean dynamic,Consumer<byte[]> identity)throws IOException{
+        if(list!=2&&list!=64&&list!=50)throw new IOException("List not permitted in discovery");
+        if(dynamic)connectDynamic(5);else stack(0,10);
+        Frame who=command(who(),0xE0);identity.accept(who.body.clone());
+        log.accept("WHO full response captured ("+who.body.length+" bytes)");
+        try{return readList(list,list==2?15000:4000);}
+        catch(IOException ex){if(!(ex instanceof InterruptedIOException))try{finishWrite();}catch(IOException ignored){}throw ex;}
+    }
     public byte[] readPriceConfiguration(boolean dynamic)throws IOException{
         if(dynamic)connectDynamic(5);else stack(0,10);
         log.accept("START/STACK OK · requesting configuration list 64");Frame identity=command(who(),0xE0);log.accept("WHO response: "+hex(identity.body,64));try{return readList(64,3000);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;try{finishWrite();}catch(IOException ignored){}throw new IOException("C2 did not return native configuration List 64: "+ex.getMessage(),ex);}
