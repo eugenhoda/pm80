@@ -16,7 +16,7 @@ import java.math.BigDecimal;
 import org.json.*;
 
 final class PriceEditor {
- final Activity a; final LinearLayout page; final File dir; final EditText[] cash=new EditText[100],key=new EditText[100];final LinearLayout[] lines=new LinearLayout[100];final CheckBox sync;final EditText name,search;final TextView status; boolean updating; boolean direct; final CheckBox autoClock; boolean clockAuto=true; LinearLayout editorPanel; Button submit; Runnable resetSession; boolean busy; LinearLayout systems,c2,sections,detail,priceHost; TextView summary; byte[] sessionData; String source=""; List<PricePlan.Row> staged=null; ScrollView logs; boolean selected; Runnable readPricesAction; LinearLayout configMenu; Runnable logAction=()->{}; Runnable writeAction; TextView serialLabel; boolean hasPriceBaseline;
+ final Activity a; final LinearLayout page; final File dir; final EditText[] cash=new EditText[100],key=new EditText[100];final LinearLayout[] lines=new LinearLayout[100];final CheckBox sync;final EditText name,search;final TextView status; boolean updating; boolean direct; final CheckBox autoClock; boolean clockAuto=true; LinearLayout editorPanel; Button submit; Runnable resetSession; boolean busy; LinearLayout systems,c2,sections,detail,priceHost; TextView summary; byte[] sessionData; String source=""; List<PricePlan.Row> staged=null; ScrollView logs; boolean selected; Runnable readPricesAction; LinearLayout configMenu; Runnable logAction=()->{}; Runnable writeAction; TextView serialLabel; boolean hasPriceBaseline; Runnable firmwareImport=()->{}; java.util.function.BiConsumer<byte[],String> exportConfig=(b,x)->{};
  static final int BG=0xff101820,PANEL=0xff1c2a36,GREEN=0xff36d6a3,WHITE=0xffe8f0f5;
  PriceEditor(Activity a,LinearLayout page,Runnable importFile,Runnable files,java.util.function.Consumer<List<PricePlan.Row>> program,Runnable readPrices,Runnable resetSession,Runnable clockOnly,Runnable deviceInfo){this.resetSession=resetSession;this.a=a;this.page=page;dir=new File(a.getFilesDir(),"price-plans");dir.mkdirs();this.readPricesAction=readPrices;
  systems=new LinearLayout(a);systems.setOrientation(1);page.addView(systems);
@@ -44,11 +44,13 @@ final class PriceEditor {
  btn(configMenu,"‹ C2",()->show(c2),false);label(configMenu,"Configuration",25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);
  actionCard(configMenu,"Prices","Full price table · new · import JSON","sliders",()->openPriceOptions());
  actionCard(configMenu,"Clock / Date","Phone synchronization","calendar",()->clockPage());
- actionCard(configMenu,"Coins","Reported currency and coin records","cpu",()->coinPage());
+ actionCard(configMenu,"Coins / Currency","100 ALL acceptance plan · reported records","cpu",()->coinPage());
+ actionCard(configMenu,"Audit module","Machine number · local configuration plan","cpu",()->machinePage());
  actionCard(configMenu,"Tubes","Reported tube inventory","tubes",()->tubePage());
  actionCard(configMenu,"Limits","Maximum credit and change","sliders",()->limitsPage());
  actionCard(configMenu,"Version / Firmware","Reported module information","cpu",()->versionPage());
  actionCard(configMenu,"Native configuration discovery","Request List 64","scan",()->{if(staged!=null){Toast.makeText(a,"Save or write staged prices first",Toast.LENGTH_LONG).show();return;}deviceInfo.run();});
+ actionCard(configMenu,"Export configuration capture","Original EVA records","file",()->{if(sessionData==null)toast("READ first");else exportConfig.accept(sessionData.clone(),".eva");});
  actionCard(configMenu,"Logs","View / export diagnostics","terminal",()->logAction.run());
  detail=new LinearLayout(a);detail.setOrientation(1);page.addView(detail);
  priceHost=new LinearLayout(a);priceHost.setOrientation(1);page.addView(priceHost);
@@ -72,10 +74,35 @@ final class PriceEditor {
  void openPrices(){if(busy)return;show(priceHost);editorPanel.setVisibility(View.VISIBLE);}
  void openPriceOptions(){if(hasPriceBaseline||direct||staged!=null){openPrices();return;}new AlertDialog.Builder(a).setTitle("Prices").setItems(new String[]{"Read existing prices","New direct price"},(x,i)->{if(i==0)readPricesAction.run();else{resetSession.run();home();direct=true;openPrices();wheel();}}).show();}
  void clockPage(){detailPage("Clock / Date",fields("^(ID5|IC5)\\*.*","Device clock is shown only when reported."));label(detail,"Phone: "+java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")),16,GREEN);if(autoClock.getParent()!=null)((ViewGroup)autoClock.getParent()).removeView(autoClock);detail.addView(autoClock);btn(detail,"SAVE SETTINGS",()->show(c2),false);}
- void tubePage(){detailPage("Tubes",fields("^(CA15|CA17)\\*.*","Coin counts may be aggregated by denomination. Individual tube limits are not verified for writing."));}
- void coinPage(){detailPage("Coins",fields("^(ID4|IC4|CA1[0-4]|CC[0-9]+)\\*.*","Reported records only."));}
- void limitsPage(){detailPage("Limits","Maximum credit, maximum change and filling limits: native write commands not verified.");}
- void versionPage(){detailPage("Version / Firmware",fields("^(ID1|ID2|ID7|IC1|IC2|IC7)\\*.*","Firmware flashing is not enabled."));}
+ void toast(String s){Toast.makeText(a,s,Toast.LENGTH_LONG).show();}
+ int number(EditText v,int max)throws IOException{try{int n=Integer.parseInt(v.getText().toString().trim());if(n<0||n>max)throw new Exception();return n;}catch(Exception ex){throw new IOException("Enter a whole number 0–"+max);}}
+ void exportPlan(JSONObject o){exportConfig.accept(o.toString().getBytes(StandardCharsets.UTF_8),".json");}
+ void tubePage(){
+  detailPage("Tubes A–F","Reported MA5 MinMax fields. Their exact write semantics are unverified. Changes below are local plans, NOT sent to C2.");
+  C2Settings.Tube[] t=C2Settings.tubes(sessionData);if(!C2Settings.currency(sessionData).equals("ALL")){label(detail,"Read an ALL C2 first.",15,GREEN);return;}
+  for(C2Settings.Tube x:t)if(x==null){label(detail,"Complete A–F records unavailable. READ first.",15,GREEN);return;}
+  EditText target=edit(detail,"Target total ALL",true);
+  int[] den=new int[6],cap=new int[6];EditText[] mins=new EditText[6],maxs=new EditText[6];Spinner tubeC=new Spinner(a);
+  for(int i=0;i<6;i++){den[i]=t[i].denomination;cap[i]=t[i].max;LinearLayout p=card(detail,PANEL);label(p,"Tube "+t[i].name+" · "+t[i].denomination+" ALL · reported "+t[i].min+" / "+t[i].max,15,GREEN);
+   if(i==2){ArrayList<String> opts=new ArrayList<>();opts.add(""+den[i]);if(den[i]!=50)opts.add("50");if(den[i]!=100)opts.add("100");tubeC.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,opts));p.addView(tubeC);label(p,"Proposed denomination; cassette compatibility must be checked.",12,WHITE);}
+   LinearLayout r=row(p);cell(r,"Min",1);mins[i]=price(r);mins[i].setText(""+t[i].min);cell(r,"Max",1);maxs[i]=price(r);maxs[i].setText(""+t[i].max);
+  }
+  target.setText(""+C2Settings.total(den,cap));TextView total=label(detail,"",18,GREEN);
+  Runnable update=()->{try{den[2]=Integer.parseInt(tubeC.getSelectedItem().toString());int[] v=new int[6];for(int i=0;i<6;i++)v[i]=number(maxs[i],cap[i]);total.setText("Proposed maximum: "+C2Settings.total(den,v)+" ALL");}catch(Exception ex){total.setText("Enter counts within reported upper bounds");}};
+  for(EditText x:maxs)x.addTextChangedListener(watch(update));tubeC.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){update.run();}public void onNothingSelected(AdapterView<?> p){}});update.run();
+  btn(detail,"CALCULATE MAXIMUM",()->{try{den[2]=Integer.parseInt(tubeC.getSelectedItem().toString());int[] values=C2Settings.allocate(number(target,100000),den,cap);for(int i=0;i<6;i++){maxs[i].setText(""+values[i]);if(number(mins[i],1000)>values[i])mins[i].setText(""+values[i]);}update.run();}catch(Exception ex){toast(ex.getMessage());}},false);
+  btn(detail,"EXPORT TUBE PLAN",()->{try{den[2]=Integer.parseInt(tubeC.getSelectedItem().toString());JSONArray arr=new JSONArray();int[] counts=new int[6];for(int i=0;i<6;i++){int lo=number(mins[i],cap[i]),hi=number(maxs[i],cap[i]);if(lo>hi)throw new IOException("Minimum exceeds maximum on tube "+t[i].name);counts[i]=hi;arr.put(new JSONObject().put("tube",""+t[i].name).put("reportedRecord",t[i].record).put("denomination",den[i]).put("min",lo).put("max",hi));}exportPlan(new JSONObject().put("format","H8-C2-tube-plan-v1").put("deviceWrite",false).put("currency","ALL").put("target",number(target,100000)).put("calculated",C2Settings.total(den,counts)).put("tubes",arr));}catch(Exception ex){toast(ex.getMessage());}},false);
+ }
+ void coinPage(){detailPage("Coins / Currency","Currency: "+C2Settings.currency(sessionData)+"\n"+fields("^(ID4|IC4|CA1[0-4]|CC[0-9]+|CA17)\\*.*","Coin inhibition and sorting write commands are not verified."));
+  if(!C2Settings.currency(sessionData).equals("ALL"))return;
+  Spinner s=new Spinner(a);s.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Unchanged / unknown","Accept 100 ALL","Reject 100 ALL"}));detail.addView(s);
+  btn(detail,"EXPORT COIN PLAN",()->{try{if(s.getSelectedItemPosition()==0)throw new IOException("Select desired acceptance");exportPlan(new JSONObject().put("format","H8-C2-coin-plan-v1").put("deviceWrite",false).put("accept100ALL",s.getSelectedItemPosition()==1));}catch(Exception ex){toast(ex.getMessage());}},false);
+ }
+ void machinePage(){String[] r=C2Settings.find(sessionData,"ID1","IC1");detailPage("Audit module","Serial: "+C2Settings.get(r,1)+"\nAsset number: "+C2Settings.get(r,6)+"\n"+fields("^(AM1|ID5|IC5|EA3)\\*.*","Machine number changes can reset audit data. Local plan only; no write enabled."));
+  EditText num=edit(detail,"New machine number",false);num.setText(C2Settings.get(r,6));btn(detail,"EXPORT MACHINE NUMBER PLAN",()->{try{String n=num.getText().toString().trim();if(!n.matches("[0-9]{1,16}"))throw new IOException("Enter numeric machine number");exportPlan(new JSONObject().put("format","H8-C2-machine-plan-v1").put("deviceWrite",false).put("previousSerial",C2Settings.get(r,1)).put("previousAsset",C2Settings.get(r,6)).put("requestedMachineNumber",n));}catch(Exception ex){toast(ex.getMessage());}},false);}
+ void limitsPage(){detailPage("Limits",fields("^(MA[1-5]|MC[1-5])\\*.*","Reported manufacturer records; maximum credit and change are not identified."));}
+ void versionPage(){detailPage("Version / Firmware",fields("^(AM1|ID1|ID2|ID7|IC1|IC2|IC7|CA1|CC1)\\*.*","Installed audit firmware is reported by AM1 when available. No firmware flashing enabled."));btn(detail,"INSPECT FIRMWARE FILE",()->firmwareImport.run(),false);}
+ void firmwareResult(String value){detailPage("Firmware file",value);}
  void smallTile(LinearLayout parent,String title,String icon,Runnable action){LinearLayout p=new LinearLayout(a);p.setGravity(Gravity.CENTER_VERTICAL);p.setPadding(dp(8),dp(8),dp(6),dp(8));p.setBackground(rounded(PANEL,0xff30434e));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(66),1);lp.setMargins(dp(3),dp(4),dp(3),dp(4));parent.addView(p,lp);p.addView(new Glyph(a,icon,GREEN),new LinearLayout.LayoutParams(dp(23),dp(23)));TextView tv=label(p,title,14,WHITE);tv.setTypeface(null,android.graphics.Typeface.BOLD);p.setOnClickListener(v->{if(!busy)action.run();});p.setFocusable(true);}
 
  String fields(String regex,String warning){StringBuilder out=new StringBuilder();if(sessionData!=null)for(String l:Eva.text(sessionData).split("\\r\\n|\\r|\\n"))if(l.matches(regex))out.append(l).append('\n');return (out.length()==0?"Not reported":out.toString())+"\n\n"+warning;}
@@ -101,8 +128,8 @@ final class PriceEditor {
        int n=selection.getValue()-1;updating=true;sync.setChecked(false);for(EditText x:key)x.setEnabled(true);if(moneta.isChecked())cash[n].setText(""+price.getValue());if(chiave.isChecked())key[n].setText(""+price.getValue());updating=false;editorPanel.setVisibility(View.VISIBLE);status.setText("Direct mode · only entered prices"); 
     }).show();
  }
- void showNative(PriceRead report){direct=false;hasPriceBaseline=true;
-    try{List<PricePlan.Row> rows=report.rows();load(rows,"");updating=true;sync.setChecked(false);for(EditText field:key)field.setEnabled(true);updating=false;status.setText(rows.size()+" selections loaded · save locally then WRITE");}catch(Exception ex){status.setText(report.summary()+" · "+ex.getMessage());}
+ void showNative(PriceRead report){direct=false;hasPriceBaseline=false;
+    try{List<PricePlan.Row> rows=report.rows();load(rows,"");hasPriceBaseline=true;updating=true;sync.setChecked(false);for(EditText field:key)field.setEnabled(true);updating=false;status.setText(rows.size()+" selections loaded · save locally then WRITE");}catch(Exception ex){status.setText(report.summary()+" · "+ex.getMessage());}
 
  }
  GradientDrawable rounded(int color,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(14));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
