@@ -61,4 +61,13 @@ public class ProtocolTest {
         assertTrue(payload.contains("SE*4*0001"));
     }
 
+
+ @Test public void singleDualBankAndAssetEncoding()throws Exception{
+  byte[] a="ID4*0*1008\r\nLA1*0*3*50\r\n".getBytes(StandardCharsets.US_ASCII);
+  byte[] b="ID4*0*1008\r\nLA1*0*3*50\r\nLA1*1*3*60\r\n".getBytes(StandardCharsets.US_ASCII);
+  assertEquals(1,PriceRead.parse(a,false).bankMask());assertEquals(3,PriceRead.parse(b,false).bankMask());
+  java.util.List<PricePlan.Row> rows=java.util.Collections.singletonList(new PricePlan.Row(3,103,new java.math.BigDecimal("70"),null));
+  String payload=new String(PriceConfiguration.withAsset(PriceConfiguration.buildDirect(rows),"0","123456"),StandardCharsets.US_ASCII);
+  assertTrue(payload.contains("LC1*0*3*70"));assertFalse(payload.contains("LC1*1*"));assertTrue(payload.contains("IC1*0*****123456\r\n"));
+ }
 }

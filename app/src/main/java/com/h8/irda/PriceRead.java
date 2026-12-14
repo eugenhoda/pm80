@@ -29,5 +29,6 @@ final class PriceRead {
     if(result.isEmpty())throw new IOException("No supported LA1 price records");
     return result;
  }
+ int bankMask(){int mask=0;for(String l:raw.split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);if(r.length>=4&&r[0].equals("LA1")&&r[1].matches("[01]")&&r[2].matches("[0-9]{1,3}")&&r[3].matches("[0-9]{1,8}")){int n=Integer.parseInt(r[2]);if(n>=1&&n<=100)mask|=1<<Integer.parseInt(r[1]);}}return mask;}
  static boolean mappingVerified(byte[] data){return false;}
 }
