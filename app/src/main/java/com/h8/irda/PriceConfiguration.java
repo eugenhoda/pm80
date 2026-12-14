@@ -144,7 +144,9 @@ final class PriceConfiguration {
     Map<Integer,BigDecimal> actual=bankValues(after);for(PricePlan.Row r:rows){check(actual,r.cash,r.price,0);check(actual,r.key,r.keyPrice,0);}
  }
  static void verifyBanks(List<PricePlan.Row> rows,byte[] before,byte[] after)throws IOException{
-    if(!identity(before).equals(identity(after)))throw new IOException("Device identity changed");
+    if(!identity(before).equals(identity(after)))throw new IOException("Device identity changed");verifyBankValues(rows,before,after);
+ }
+ static void verifyBankValues(List<PricePlan.Row> rows,byte[] before,byte[] after)throws IOException{
     Map<Integer,BigDecimal> expected=bankValues(before),actual=bankValues(after);
     for(PricePlan.Row r:rows){if(r.price!=null)expected.put(r.cash,r.price);if(r.keyPrice!=null)expected.put(r.key,r.keyPrice);}
     for(Map.Entry<Integer,BigDecimal> x:expected.entrySet())if(!actual.containsKey(x.getKey())||actual.get(x.getKey()).compareTo(x.getValue())!=0)throw new IOException("Readback mismatch: "+x.getKey()+" expected="+x.getValue()+" actual="+actual.get(x.getKey()));
