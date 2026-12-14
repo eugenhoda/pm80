@@ -35,4 +35,29 @@ public class HenriNativeTest {
         try{HenriNative.editLimits(LIMITS,new int[]{1,40,70,65,65,70},new int[6]);fail("Below stock");}catch(IOException expected){}
         try{HenriNative.editLimits(LIMITS,new int[]{35,40,70,65,65,70},new int[]{36,0,0,0,0,0});fail("Above maximum");}catch(IOException expected){}
     }
+
+    @Test public void nativeSellingBitsPreserveUnrelatedBytes()throws Exception{
+        byte[] o=hex("a0 27 00 50 02 00 00 00 00 00 00 00 00 00 00 00 10 00 00 00 00 00");
+        byte[] b=HenriNative.editSelling(o,HenriNative.PRICE_HOLDING|HenriNative.SECOND_BANK);
+        assertEquals(0x0d,b[1]&255);
+        for(int i=0;i<o.length;i++)if(i!=1)assertEquals(o[i],b[i]);
+    }
+    @Test public void native100AllTypeMask()throws Exception{
+        byte[] ct=new byte[81];byte[] tuple=hex("85 8c 08 01 02");
+        System.arraycopy(tuple,0,ct,1+4*5,5);System.arraycopy(tuple,0,ct,1+12*5,5);
+        assertEquals(0x1010,HenriNative.channels100(ct));
+        byte[] o=new byte[22];o[8]=1;o[9]=2;o[10]=0x55;
+        byte[] b=HenriNative.edit100(o,ct,2);
+        assertEquals(0x11,b[8]&255);assertEquals(0x12,b[9]&255);assertEquals(0x55,b[10]&255);
+        assertArrayEquals(o,HenriNative.edit100(b,ct,1));
+        assertEquals(100,HenriNative.coinAllValue(tuple,0));
+    }
+    @Test public void cassetteOnlyFromLivePreset()throws Exception{
+        byte[] c=hex("85 8c 08 32 00 85 8c 08 01 02 85 8c 08 0a 00 85 8c 08 14 00 85 8c 08 14 00 85 8c 08 0a 00");
+        byte[] p=new byte[240];System.arraycopy(c,0,p,30,30);
+        HenriNative.Snapshot s=new HenriNative.Snapshot(new byte[9],"C2P",LIMITS,c,new byte[22],new byte[81],p);
+        assertArrayEquals(c,HenriNative.cassettePreset(s,1));
+        assertEquals("50 / 100 / 10 / 20 / 20 / 10",HenriNative.cassetteLabel(c));
+        try{HenriNative.cassettePreset(s,0);fail("Empty preset");}catch(IOException expected){}
+    }
 }

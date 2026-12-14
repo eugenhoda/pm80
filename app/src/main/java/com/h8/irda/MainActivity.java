@@ -24,7 +24,7 @@ public class MainActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService networkWorker=Executors.newSingleThreadExecutor(); private long lookupGeneration=0;
     private UsbManager manager; private UsbDevice awaiting;
-    private boolean nativePending; private HenriNative.Snapshot nativeBefore; private int[] nativeMax,nativeFloat; private int nativeAdapter=-1;
+    private boolean nativePending; private HenriNative.Snapshot nativeBefore; private HenriNative.Plan nativePlan; private int nativeAdapter=-1;
     private TextView status, result, diagnostic, info, liveTrace, writeTrace; private ScrollView liveScroll, writeScroll; private Button read, stop, save, open, logButton, rawButton;
     private final TextView[] tabLabels=new TextView[4];private final PriceEditor.Glyph[] tabIcons=new PriceEditor.Glyph[4];private LinearLayout readPage,writePage,filesPage,settingsPage,matchPanel; private TextView clientText,pricePreview,settingsStatus; private EditText clientInput; private PriceEditor priceEditor; private List<PricePlan.Row> programming; private boolean readingPrices; private byte[] priceConfiguration; private int priceDeviceId=-1; private boolean directProgramming; private boolean syncClock,clockOnly,deviceInfoRead; private Spinner operators; private Button refreshMatch; private AuditStore store; private ServerTransfer.Config config; private ServerTransfer.Snapshot snapshot; private volatile AuditStore.Entry currentEntry; private long lastLog; private boolean logUiQueued; private ProgressBar progress; private Spinner baud, mode; private LinearLayout root;
     private AlertDialog operationDialog;private TextView operationTrace,operationTitle;private ScrollView operationScroll;private boolean busy=false, waiting=false; private volatile boolean cancelled=false; private volatile byte[] audit,rawBytes; private volatile Future<?> task;
@@ -97,7 +97,7 @@ public class MainActivity extends Activity {
         operationDialog=new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert).setView(p).setCancelable(false).setNegativeButton("STOP",null).create();operationDialog.show();operationDialog.getButton(-2).setOnClickListener(v->{cancelled=true;operationTitle.setText("Stopping…");operationDialog.getButton(-2).setEnabled(false);if(waiting){waiting=false;awaiting=null;resetPendingOperation();setBusy(false);}});
     }
     private void closeOperation(){if(operationDialog!=null){operationDialog.dismiss();operationDialog=null;}operationTrace=null;operationTitle=null;operationScroll=null;}
-    private void resetPendingOperation(){nativePending=false;nativeMax=null;nativeFloat=null;pendingClock=null;pendingAsset=null;assetSerial=null;expectedWho=null;readingPrices=false;programming=null;directProgramming=false;syncClock=false;clockOnly=false;deviceInfoRead=false;}
+    private void resetPendingOperation(){nativePending=false;nativePlan=null;pendingClock=null;pendingAsset=null;assetSerial=null;expectedWho=null;readingPrices=false;programming=null;directProgramming=false;syncClock=false;clockOnly=false;deviceInfoRead=false;}
     private void resetPriceSession(){if(busy)return;pendingClock=null;syncClock=false;clockOnly=false;deviceInfoRead=false;priceConfiguration=null;priceDeviceId=-1;programming=null;directProgramming=false;readingPrices=false;}
     private void syncClockNow(){
         if(busy)return;
@@ -116,32 +116,31 @@ public class MainActivity extends Activity {
         if(ds.size()!=1||!HenriUsbTransport.matches(ds.get(0)))throw new IOException("Connect wired NRI HENRI USB 155D:0005. Optical ARK3116 does not expose native configuration blocks.");
         return ds.get(0);
     }
-    private void readHenri(){if(busy)return;try{UsbDevice d=henriDevice();nativeMax=null;nativeFloat=null;requestHenri(d);}catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}}
-    private void writeHenri(int[] maximum,int[] floats){
+    private void readHenri(){if(busy)return;try{UsbDevice d=henriDevice();nativePlan=null;requestHenri(d);}catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}}
+    private void writeHenri(int[] maximum,int[] floats,int flags,int acceptance,int preset){
         if(busy)return;try{UsbDevice d=henriDevice();
             if(nativeBefore==null||nativeAdapter!=d.getDeviceId())throw new IOException("Read this HENRI/C2 again first");
-            HenriNative.editLimits(nativeBefore.limits,maximum,floats);
-            nativeMax=maximum.clone();nativeFloat=floats.clone();requestHenri(d);
+            nativePlan=new HenriNative.Plan(nativeBefore,maximum,floats,flags,acceptance,preset);requestHenri(d);
         }catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
     }
     private void requestHenri(UsbDevice d){
-        nativePending=true;cancelled=false;activeId=d.getDeviceId();synchronized(trace){trace.setLength(0);}setBusy(true);showOperation(nativeMax==null?"Reading native C2 configuration":"Writing native tube limits");
+        nativePending=true;cancelled=false;activeId=d.getDeviceId();synchronized(trace){trace.setLength(0);}setBusy(true);showOperation(nativePlan==null?"Reading native C2 configuration":"Writing native C2 configuration");
         if(manager.hasPermission(d)){start(d);return;}awaiting=d;waiting=true;
         try{PendingIntent pi=PendingIntent.getBroadcast(this,0,new Intent(PERMISSION).setPackage(getPackageName()),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);manager.requestPermission(d,pi);}
         catch(Exception ex){awaiting=null;waiting=false;resetPendingOperation();setBusy(false);Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
     }
     private void runHenri(UsbDevice d){
-        final int[] maximum=nativeMax,floats=nativeFloat;final HenriNative.Snapshot baseline=nativeBefore;
-        final boolean writing=maximum!=null;String validator="Not returned";HenriNative.Snapshot got=null;
-        OperationCapture op=new OperationCapture(this,writing?"NATIVE_WRITE_TUBES":"NATIVE_READ");
+        final HenriNative.Plan plan=nativePlan;final HenriNative.Snapshot baseline=nativeBefore;
+        final boolean writing=plan!=null;String validator="Not returned";HenriNative.Snapshot got=null;
+        OperationCapture op=new OperationCapture(this,writing?"NATIVE_WRITE_CONFIG":"NATIVE_READ");
         String outcome="Native operation incomplete";
         try{
             log("Preparing native HENRI service · "+describe(d));
             try(HenriNative h=new HenriNative(new HenriUsbTransport(manager,d,()->cancelled))){
                 h.begin();
                 if(writing){
-                    op.put("block02_before.bin",baseline.limits);op.put("block02_requested.bin",HenriNative.editLimits(baseline.limits,maximum,floats));
-                    log("Preparing tube limits · checking identity and baseline");got=h.writeTubeLimits(baseline,maximum,floats);
+                    op.put("block01_before.bin",baseline.cassette);op.put("block02_before.bin",baseline.limits);op.put("block03_before.bin",baseline.operating);op.put("block01_requested.bin",plan.cassette);op.put("block02_requested.bin",plan.limits);op.put("block03_requested.bin",plan.operating);
+                    log("Preparing native settings · checking identity and baseline");got=h.writeConfiguration(baseline,plan,this::log);
                 }else got=h.readSnapshot();
             }
             if(writing){
@@ -149,18 +148,18 @@ public class MainActivity extends Activity {
                 HenriNative.Snapshot expected=got;
                 try(HenriNative h=new HenriNative(new HenriUsbTransport(manager,d,()->cancelled))){
                     h.begin();got=h.readSnapshot();
-                    if(!Arrays.equals(expected.identity,got.identity)||!Arrays.equals(expected.limits,got.limits))throw new IOException("Tube limits not verified after reconnect");
+                    if(!Arrays.equals(expected.identity,got.identity)||!plan.matches(got))throw new IOException("Native settings not verified after reconnect");
                 }
             }
-            op.put("block01_cassette.bin",got.cassette);op.put("block02_limits.bin",got.limits);op.put("block03_operating.bin",got.operating);op.put("identity.bin",got.identity);
+            op.put("block01_cassette.bin",got.cassette);op.put("block02_limits.bin",got.limits);op.put("block03_operating.bin",got.operating);op.put("identity.bin",got.identity);op.put("block10_coin_types.bin",got.coinTypes);op.put("block0b_cassettes.bin",got.cassettes);
             try(HenriNative h=new HenriNative(new HenriUsbTransport(manager,d,()->cancelled))){h.begin();validator=h.firmware(HenriNative.VALIDATOR);}catch(Exception ex){log("Validator version not returned: "+ex.getMessage());}
             if(cancelled)throw new InterruptedIOException("Cancelled");
-            nativeBefore=got;nativeAdapter=d.getDeviceId();outcome=writing?"Tube limits verified after reconnect":"Native configuration read";
+            nativeBefore=got;nativeAdapter=d.getDeviceId();outcome=writing?"Native configuration verified after reconnect":"Native configuration read";
         }catch(Exception ex){nativeBefore=null;nativeAdapter=-1;got=null;outcome="ERROR: "+ex.getMessage()+(writing?" · outcome unknown; read before retry":"");log(outcome);}
         finally{
             final HenriNative.Snapshot done=got;final String version=validator,message=outcome;File zip=null;
             try{String logs;synchronized(trace){logs=trace.toString();}zip=op.finish("HENRI",message,logs);}catch(Exception ex){log("Diagnostic save failed: "+ex.getMessage());}
-            final File resultZip=zip;nativePending=false;nativeMax=null;nativeFloat=null;
+            final File resultZip=zip;nativePending=false;nativePlan=null;
             runOnUiThread(()->{if(destroyed)return;setBusy(false);if(done!=null){nav(1);priceEditor.showHenri(done,version,message);}else{priceEditor.nativeSnapshot=null;priceEditor.nativeError(message);}if(resultZip!=null)showOperationResult(message,resultZip);});
         }
     }

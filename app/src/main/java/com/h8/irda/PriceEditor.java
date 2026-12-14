@@ -16,8 +16,8 @@ import java.math.BigDecimal;
 import org.json.*;
 
 final class PriceEditor {
- interface NativeWrite {void run(int[] maximum,int[] floats);}
- Runnable nativeServiceRead=()->{}; NativeWrite nativeServiceWrite=(m,f)->{}; HenriNative.Snapshot nativeSnapshot; String nativeValidator="Not returned";
+ interface NativeWrite {void run(int[] maximum,int[] floats,int flags,int acceptance,int preset);}
+ Runnable nativeServiceRead=()->{}; NativeWrite nativeServiceWrite=(m,f,s,c,p)->{}; HenriNative.Snapshot nativeSnapshot; String nativeValidator="Not returned";
  final Activity a; final LinearLayout page; final File dir; final EditText[] cash=new EditText[100],key=new EditText[100];final LinearLayout[] lines=new LinearLayout[100];final CheckBox sync;final EditText name,search;final TextView status; boolean updating; boolean direct; final CheckBox autoClock; boolean clockAuto=true; LinearLayout editorPanel; Button submit; Runnable resetSession; boolean busy; LinearLayout systems,c2,sections,detail,priceHost; TextView summary; byte[] sessionData; String source=""; List<PricePlan.Row> staged=null; ScrollView logs; boolean selected; Runnable readPricesAction; LinearLayout configMenu; Runnable logAction=()->{}; Runnable writeAction; TextView serialLabel; boolean hasPriceBaseline; LinearLayout resultsPage; boolean resultsAvailable; static byte[] ramCapture,ramAdditional; static String ramOrigin="",ramNote=""; byte[] additionalData; String nativeNote=""; byte[] viewData(){return C2Settings.viewData(sessionData,additionalData);} TextView priceReadInfo; boolean writeBaselineReady; Runnable nativeReadAction=()->{}; static JSONObject tubeDraft,machineDraft; static String draftSerial=""; boolean openPricesAfterRead; int bankMode=0,reportedBanks=0; Spinner bankSelector; LinearLayout priceHeader; boolean writeOutcomeUnknown,priceDirty; static String manualClock="",changerFile="",validatorFile=""; static byte[] changerFirmware,validatorFirmware; java.util.function.Consumer<String> blockedWrite=x->{}; static boolean ramClock,ramWriteOutcomeUnknown; static boolean fullYearClock=false; static int ramBank; static String ramPriceDraft=""; String flashTarget=""; Runnable leaveDraft=()->{}; interface CombinedWrite{void run(List<PricePlan.Row> rows,String asset,boolean clock);} CombinedWrite combinedWrite=(r,n,b)->{}; Runnable firmwareImport=()->{}; java.util.function.BiConsumer<byte[],String> exportConfig=(b,x)->{};
  static final int BG=0xff101820,PANEL=0xff1c2a36,GREEN=0xff36d6a3,WHITE=0xffe8f0f5;
  PriceEditor(Activity a,LinearLayout page,Runnable importFile,Runnable files,java.util.function.Consumer<List<PricePlan.Row>> program,Runnable readPrices,Runnable resetSession,Runnable clockOnly,Runnable deviceInfo){this.resetSession=resetSession;this.a=a;this.page=page;dir=new File(a.getFilesDir(),"price-plans");dir.mkdirs();this.readPricesAction=readPrices;this.nativeReadAction=deviceInfo;
@@ -98,7 +98,7 @@ final class PriceEditor {
   if(asset!=null&&asset.equals(C2Settings.machineNumber(viewData())))asset=null;
   final String requested=asset;final List<PricePlan.Row> rows=hasPrices?new ArrayList<>(staged):Collections.emptyList();
   String msg="Prices: "+(hasPrices?rows.size()+" staged rows · "+(bankMode==1?"100 × 1":"100 × 2")+(direct?" · direct LC1":""):"unchanged")+"\nClock: "+(clock?(manualClock.isEmpty()?"sync phone":manualClock)+(fullYearClock?" · YYYYMMDD":" · YYMMDD")+" / HHMMSS":"unchanged")+"\nMachine number: "+(requested==null?"unchanged":requested+" · IC106 experimental; may reset audit data");
-  boolean blocked=tubeDraft!=null;if(tubeDraft!=null)msg+="\nTubes / coin acceptance: BLOCKED — native writable fields not identified. Draft retained.";if(!changerFile.isEmpty()||!validatorFile.isEmpty())msg+="\nFlash: separate module; no firmware bytes included in configuration write.";
+  boolean blocked=tubeDraft!=null;if(tubeDraft!=null)msg+="\nTubes / coin acceptance: require wired native HENRI service. Optical draft retained.";if(!changerFile.isEmpty()||!validatorFile.isEmpty())msg+="\nFlash: separate module; no firmware bytes included in configuration write.";
   if(!hasPrices&&!clock&&requested==null){if(blocked)blockedWrite.accept(msg);new AlertDialog.Builder(a).setTitle("No supported changes").setMessage(msg).setPositiveButton("OK",null).show();return;}
   if(requested!=null)msg+="\n\nTarget: "+C2Settings.paymentSerial(viewData())+". Export the original audit first. Confirm the optical adapter is still on this exact test C2. The device may clear audit totals.";
   if(blocked)msg+="\n\nCannot apply every change. Unsupported changes stay staged; no guessed commands are transmitted.";
@@ -194,9 +194,32 @@ final class PriceEditor {
   label(detail,"Tube · maximum · float · security stock",13,WHITE);
   for(int i=0;i<6;i++){LinearLayout r=row(detail);cell(r,String.valueOf((char)('A'+i)),0.5f);maxFields[i]=price(r);maxFields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);maxFields[i].setText(String.valueOf(maximum[i]));floatFields[i]=price(r);floatFields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);floatFields[i].setText(String.valueOf(floats[i]));cell(r,String.valueOf(stock[i]),0.6f);}
   label(detail,"Maximum 0 = full-sensor control. Use only capacities approved for the installed cassette.",13,WHITE);
-  btn(detail,"WRITE NATIVE TUBE CHANGES",()->{try{int[] m=new int[6],f=new int[6];for(int i=0;i<6;i++){m[i]=number(maxFields[i],255);f[i]=number(floatFields[i],255);}byte[] next=HenriNative.editLimits(snap.limits,m,f);if(Arrays.equals(next,snap.limits)){toast("No changes");return;}new AlertDialog.Builder(a).setTitle("Write native tube settings").setMessage("Only maximum and float levels will change. Verify the cassette capacity. Selling modes, bank count and coin acceptance are not included.").setNegativeButton("Cancel",null).setPositiveButton("Write",(d,w)->nativeServiceWrite.run(m,f)).show();}catch(Exception ex){toast(ex.getMessage());}},false);
-  label(detail,"Selling modes / price banks / coin inhibition / cassette denomination: native raw data only; parameter mapping not verified. Firmware flashing remains unavailable.",14,WHITE);
-  btn(detail,"NATIVE RAW BLOCKS",()->{detailPage("Native raw configuration","Block 01: "+nativeHex(snap.cassette)+"\n\nBlock 02: "+nativeHex(snap.limits)+"\n\nBlock 03: "+nativeHex(snap.operating));btn(detail,"BACK TO NATIVE SERVICE",()->showHenri(snap,validator,message),false);},false);
+  label(detail,"Selling modes / price banks",18,GREEN);
+  int[] flagBits={HenriNative.PRICE_HOLDING,HenriNative.SECOND_BANK,HenriNative.FORCE_VEND,HenriNative.CLEAR_CREDIT,HenriNative.SHOW_PRICE};
+  String[] flagNames={"Price holding","Second price list (MONETA + CHIAVE)","Committed to vend","Erase residual credit","Show selected price"};
+  CheckBox[] selling=new CheckBox[5];int originalFlags=HenriNative.selling(snap.operating);
+  for(int i=0;i<5;i++){selling[i]=new CheckBox(a);selling[i].setText(flagNames[i]);selling[i].setTextColor(WHITE);selling[i].setChecked((originalFlags&flagBits[i])!=0);detail.addView(selling[i]);}
+  label(detail,"100 ALL coin acceptance",18,GREEN);
+  int channels;try{channels=HenriNative.channels100(snap.coinTypes);}catch(Exception ex){channels=0;}
+  int inhibited=HenriNative.inhibition(snap.operating)&channels;
+  label(detail,channels==0?"100 ALL not present in live coin table":inhibited==0?"Current: accepted":inhibited==channels?"Current: inhibited":"Current: mixed inhibition",14,WHITE);
+  Spinner accept=new Spinner(a);accept.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Unchanged","Enable all 100 ALL types","Disable all 100 ALL types"}));accept.setEnabled(channels!=0);detail.addView(accept);
+  label(detail,"Tube denominations A–F",18,GREEN);label(detail,"Current: "+HenriNative.cassetteLabel(snap.cassette),14,WHITE);
+  ArrayList<String> cassetteLabels=new ArrayList<>();ArrayList<Integer> cassetteIds=new ArrayList<>();cassetteLabels.add("Keep installed cassette");cassetteIds.add(-1);
+  for(int i=0;i<8;i++)try{byte[] candidate=HenriNative.cassettePreset(snap,i);if(!Arrays.equals(candidate,snap.cassette)){cassetteLabels.add("Preset "+(i+1)+": "+HenriNative.cassetteLabel(candidate));cassetteIds.add(i);}}catch(Exception ignored){}
+  Spinner cassette=new Spinner(a);cassette.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,cassetteLabels));detail.addView(cassette);
+  CheckBox cassetteConfirmed=new CheckBox(a);cassetteConfirmed.setText("Physical cassette matches preset; tubes emptied; limits verified");cassetteConfirmed.setTextColor(WHITE);detail.addView(cassetteConfirmed);
+  btn(detail,"WRITE ALL NATIVE CHANGES",()->{try{
+      int[] m=new int[6],f=new int[6];for(int i=0;i<6;i++){m[i]=number(maxFields[i],255);f[i]=number(floatFields[i],255);}
+      int flags=0;for(int i=0;i<5;i++)if(selling[i].isChecked())flags|=flagBits[i];
+      final int targetFlags=flags,choice=accept.getSelectedItemPosition(),preset=cassetteIds.get(cassette.getSelectedItemPosition());
+      if(preset!=-1&&!cassetteConfirmed.isChecked())throw new IOException("Confirm matching physical cassette, empty tubes and approved limits");
+      HenriNative.Plan plan=new HenriNative.Plan(snap,m,f,targetFlags,choice,preset);
+      if(plan.matches(snap)){toast("No native changes");return;}
+      new AlertDialog.Builder(a).setTitle("Write native C2 configuration").setMessage("Write changed native blocks only, then reconnect and verify. Existing price table and audit are not written. Test on a spare C2 first.").setNegativeButton("Cancel",null).setPositiveButton("Write",(d,w)->nativeServiceWrite.run(m,f,targetFlags,choice,preset)).show();
+    }catch(Exception ex){toast(ex.getMessage());}},false);
+  label(detail,"Native C2P service via wired HENRI only. Denominations selectable from live stored ALL cassette presets, not arbitrary coin tuples. Firmware flashing remains unavailable.",14,WHITE);
+  btn(detail,"NATIVE RAW BLOCKS",()->{detailPage("Native raw configuration","Block 01: "+nativeHex(snap.cassette)+"\n\nBlock 02: "+nativeHex(snap.limits)+"\n\nBlock 03: "+nativeHex(snap.operating)+"\n\nBlock 10 coin types: "+nativeHex(snap.coinTypes)+"\n\nBlock 0B cassettes: "+nativeHex(snap.cassettes));btn(detail,"BACK TO NATIVE SERVICE",()->showHenri(snap,validator,message),false);},false);
   btn(detail,"READ NATIVE C2 AGAIN",()->nativeServiceRead.run(),false);btn(detail,"BACK TO CONFIG",()->show(sessionData==null?c2:resultsPage),false);
  }
  static String nativeHex(byte[] b){StringBuilder s=new StringBuilder();for(byte v:b)s.append(String.format(Locale.ROOT,"%02X ",v&255));return s.toString();}
