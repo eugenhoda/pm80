@@ -32,8 +32,8 @@ final class C2Settings {
   byte[] p=PriceConfiguration.normalizeNative(primary),q=PriceConfiguration.normalizeNative(extra);
   String[] a4=find(p,"ID4"),b4=find(q,"ID4");boolean conflict=false;for(int i=1;i<=2;i++){String a=get(a4,i),b=get(b4,i);if(!a.isEmpty()&&!b.isEmpty()&&!a.equals(b))conflict=true;}
   StringBuilder out=new StringBuilder(Eva.text(p)).append("\r\n");Set<String> existing=new HashSet<>();
-  for(String l:Eva.text(p).split("\\r\\n|\\r|\\n"))existing.add(l.split("\\*",-1)[0]);
-  for(String l:Eva.text(q).split("\\r\\n|\\r|\\n")){String k=l.split("\\*",-1)[0];if(!existing.contains(k)&&(!conflict||!k.matches("CA15|CA17|MA[1-5]|MC[1-5]|LA1|PA1"))&&k.matches("ID[1-7]|CA1|CA15|CA17|AM1|MA[1-5]|MC[1-5]|LA1|PA1|CC1"))out.append(l).append("\r\n");}
+  Set<String> priceKeys=new HashSet<>();for(String l:Eva.text(p).split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);existing.add(r[0]);if(r.length>=4&&r[0].equals("LA1"))priceKeys.add(r[1]+":"+r[2]);}
+  for(String l:Eva.text(q).split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);String k=r[0];if(k.equals("LA1")&&r.length>=4&&!conflict&&priceKeys.add(r[1]+":"+r[2])){out.append(l).append("\r\n");continue;}if(!k.equals("LA1")&&!existing.contains(k)&&(!conflict||!k.matches("CA15|CA17|MA[1-5]|MC[1-5]|LA1|PA1"))&&k.matches("ID[1-7]|CA1|CA15|CA17|AM1|MA[1-5]|MC[1-5]|LA1|PA1|CC1"))out.append(l).append("\r\n");}
   return out.toString().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
  }
  static String coinSummary(byte[] data){
@@ -65,7 +65,13 @@ final class C2Settings {
  }
  static long tubeHighTotalRaw(byte[] data){Tube[] ts=tubes(data);long total=0;for(Tube t:ts){if(t==null)return -1;total+=(long)t.denomination*t.max;}return total;}
  static String tubeHighTotal(byte[] data){long total=tubeHighTotalRaw(data);return total<0?"Not reported":amount(data,""+total);}
- static String clockReport(byte[] data){String[] id=find(data,"ID5","IC5");if(id.length>2)return "Reported device clock: "+get(id,1)+" "+get(id,2);String[] ea=find(data,"EA3");if(ea.length>3)return "Last interrogation: "+get(ea,2)+" "+get(ea,3)+" (not live clock)";return "Device clock not reported";}
+ static java.time.LocalDateTime reportedDateTime(byte[] data,boolean system){
+  String[] r=system?find(data,"ID5","IC5"):find(data,"EA3");int i=system?1:2;String d=get(r,i),v=get(r,i+1);
+  try{if(d.matches("[0-9]{6}"))d="20"+d;if(!d.matches("[0-9]{8}"))return null;
+  if(v.matches("[0-9]{4}"))v+=system&&get(r,i+2).matches("[0-9]{1,2}")?String.format(Locale.ROOT,"%02d",Integer.parseInt(get(r,i+2))):"00";
+  if(!v.matches("[0-9]{6}"))return null;return java.time.LocalDateTime.parse(d+v,java.time.format.DateTimeFormatter.ofPattern("uuuuMMddHHmmss",Locale.ROOT).withResolverStyle(java.time.format.ResolverStyle.STRICT));}catch(Exception ex){return null;}
+ }
+ static String clockReport(byte[] data){java.time.LocalDateTime d=reportedDateTime(data,true);boolean system=d!=null;if(d==null)d=reportedDateTime(data,false);return d==null?"Device date/time not reported":(system?"System clock (ID5): ":"Reported interrogation (EA3): ")+d.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss",Locale.ROOT))+(system?"":" · live RTC not independently reported");}
  static String firmware(byte[] data){String[] am=find(data,"AM1");return "Coin changer: "+model(data)+"\nChanger software revision (CA103): "+changerRevision(data)+"\nAudit module: "+display(get(am,2))+"\nAudit firmware: "+display(get(am,3))+"\nCoin validator firmware: Not separately reported\nDisplay firmware: Not separately reported";}
  static int tubeCount(byte[] data){int n=0;for(Tube t:tubes(data))if(t!=null)n++;return n;}
  static long total(int[] den,int[] counts){long sum=0;for(int i=0;i<6;i++)sum+=(long)den[i]*counts[i];return sum;}

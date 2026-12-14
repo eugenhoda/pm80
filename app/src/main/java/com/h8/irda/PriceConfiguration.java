@@ -90,11 +90,12 @@ final class PriceConfiguration {
     String body=text.substring(st,end)+"IC1*"+machineSerial+"*****"+asset+"\r\n";byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
     int count=body.split("\r\n").length;return (text.substring(0,st)+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(bytes,0,bytes.length),count+2)).getBytes(StandardCharsets.US_ASCII);
  }
- static byte[] withClock(byte[] payload,java.time.LocalDateTime time)throws IOException{
+ static byte[] withClock(byte[] payload,java.time.LocalDateTime time)throws IOException{return withClock(payload,time,false);}
+ static byte[] withClock(byte[] payload,java.time.LocalDateTime time,boolean fullYear)throws IOException{
     String text=new String(payload,StandardCharsets.US_ASCII);
     int st=text.indexOf("ST*001*0001\r\n"),end=text.indexOf("G85*",st);
     if(st<0||end<0)throw new IOException("Invalid configuration envelope");
-    String clock="IC5*"+time.format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd*HHmm*ss",Locale.ROOT))+"\r\n";
+    String clock="IC5*"+time.format(java.time.format.DateTimeFormatter.ofPattern(fullYear?"uuuuMMdd*HHmmss":"yyMMdd*HHmmss",Locale.ROOT))+"\r\n";
     String body=text.substring(st,end)+clock;
     int count=body.split("\r\n").length;
     byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
@@ -112,7 +113,8 @@ final class PriceConfiguration {
           return delta<=120?"Clock verified (ID5): "+actual:"Clock mismatch (ID5): "+actual+" · expected near "+sent;
        }catch(Exception ex){return "Clock not verified: invalid ID5";}
     }
-    return "Clock not verified: ID5 absent";
+    java.time.LocalDateTime observed=C2Settings.reportedDateTime(data,false);if(observed==null)return "Clock not verified: ID5 and usable EA3 absent";
+    boolean dateOk=observed.toLocalDate().equals(sent.toLocalDate());long delta=Math.abs(java.time.Duration.between(sent.toLocalTime(),observed.toLocalTime()).getSeconds());delta=Math.min(delta,86400-delta);return "Clock not independently verified: ID5 absent. EA3 date "+(dateOk?"matches":"DIFFERS")+"; time "+(delta<=120?"matches":"DIFFERS")+" ("+observed+"; requested "+sent+")";
  }
  static byte[] normalizeNative(byte[] data){
     StringBuilder s=new StringBuilder();

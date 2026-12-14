@@ -26,4 +26,23 @@ public class C2SettingsTest {
   int[] d={50,20,100,10,10,20}, c={40,65,40,70,70,65};int[] n=C2Settings.allocate(9999,d,c);
   assertEquals(9990,C2Settings.total(d,n));for(int i=0;i<6;i++)assertTrue(n[i]>=0&&n[i]<=c[i]);
  }
+
+ @org.junit.Test public void clockFormatsAndReadback()throws Exception{
+   java.time.LocalDateTime dt=java.time.LocalDateTime.of(2026,12,14,11,22,8);
+   byte[] p=PriceConfiguration.buildDirect(java.util.Collections.emptyList());
+   org.junit.Assert.assertTrue(Eva.text(PriceConfiguration.withClock(p,dt,false)).contains("IC5*261214*112208"));
+   org.junit.Assert.assertTrue(Eva.text(PriceConfiguration.withClock(p,dt,true)).contains("IC5*20261214*112208"));
+   byte[] a="EA3*0*090123*1619\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+   org.junit.Assert.assertEquals(java.time.LocalDateTime.of(2009,1,23,16,19),C2Settings.reportedDateTime(a,false));
+   org.junit.Assert.assertNull(C2Settings.reportedDateTime(a,true));
+   org.junit.Assert.assertTrue(PriceConfiguration.verifyClock(a,dt).contains("date DIFFERS"));
+ }
+ @org.junit.Test public void missingBankSupplement()throws Exception{
+   byte[] a="ID4*0*1008\r\nLA1*0*3*30\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+   byte[] b="ID4*0*1008\r\nLA1*0*3*99\r\nLA1*1*3*40\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+   PriceRead r=PriceRead.parse(C2Settings.viewData(a,b),false);
+   org.junit.Assert.assertEquals(3,r.bankMask());
+   org.junit.Assert.assertEquals(new java.math.BigDecimal("30"),r.rows().get(0).price);
+   org.junit.Assert.assertEquals(new java.math.BigDecimal("40"),r.rows().get(0).keyPrice);
+ }
 }

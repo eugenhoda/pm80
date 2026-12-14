@@ -181,7 +181,7 @@ public class MainActivity extends Activity {
             try{parsed.rows();hasPrices=true;}catch(Exception ex){log("List 2 price table: "+ex.getMessage());}
             if(hasPrices)try{PriceConfiguration.serial(data);validPrices=true;}catch(Exception ex){log("Write identity unavailable: "+ex.getMessage());}
             byte[] extra=null;String note="List 64 not needed";
-            if(!hasPrices||C2Settings.tubeCount(data)<6){
+            if(!hasPrices||parsed.bankMask()!=3||C2Settings.tubeCount(data)<6||C2Settings.reportedDateTime(data,true)==null){
                 note="List 64 not returned";
                 try{
                     log("Additional native configuration read · List 64");link.rate(initialRate);Thread.sleep(2500);
@@ -190,7 +190,13 @@ public class MainActivity extends Activity {
                     if(C2Settings.sameDevice(data,candidate,primary.readWhoSerial(),nativeReader.readWhoSerial())){
                         extra=candidate;op.put("list64.eva",candidate);note="List 64 received · identity matched";
                     }else{note="List 64 identity unconfirmed · not merged";log(note);}
-                }catch(Exception ex){note="List 64 unavailable: "+ex.getMessage();log(note);}
+                }catch(Exception ex){if(cancelled)throw ex;note="List 64 unavailable: "+ex.getMessage();log(note);}
+                if(extra==null||PriceRead.parse(C2Settings.viewData(data,extra),false).bankMask()!=3||C2Settings.reportedDateTime(C2Settings.viewData(data,extra),true)==null){
+                    try{log("Additional read-only configuration dump · List 50");link.rate(initialRate);Thread.sleep(4000);
+                        Ddcmp dumpReader=new Ddcmp(link,1,this::log);byte[] dump=dumpReader.readConfigList(auto,50);op.put("list50.eva",dump);
+                        if(C2Settings.sameDevice(data,dump,primary.readWhoSerial(),dumpReader.readWhoSerial())){extra=extra==null?dump:C2Settings.viewData(extra,dump);note+="\nList 50 received · identity matched";}else note+="\nList 50 identity unconfirmed · not merged";
+                    }catch(Exception ex){if(cancelled)throw ex;note+="\nList 50 unavailable: "+ex.getMessage();log(note);}
+                }
             }
             outcome="READ received";final byte[] capturedData=data,additional=extra;final String resultNote=note;
             final PriceRead report=PriceRead.parse(C2Settings.viewData(data,extra),false);final boolean ready=validPrices;
@@ -204,7 +210,7 @@ public class MainActivity extends Activity {
             priceConfiguration=null;
             byte[] payload=direct?PriceConfiguration.buildDirect(rows):PriceConfiguration.buildBanks(rows,baseline);if(requestedAsset!=null)payload=PriceConfiguration.withAsset(payload,originalAssetSerial,requestedAsset);
             final java.time.LocalDateTime clockSent=pendingClock!=null?pendingClock:java.time.LocalDateTime.now();
-            if(clock){payload=PriceConfiguration.withClock(payload,clockSent);log("IC5 · phone local time "+clockSent);}
+            if(clock){payload=PriceConfiguration.withClock(payload,clockSent,PriceEditor.fullYearClock);log("IC5 · phone local time "+clockSent);}
             if(!rows.isEmpty())log("Preparing prices · "+rows.size()+" changed rows");if(requestedAsset!=null)log("Preparing audit machine number · "+requestedAsset);if(clock)log("Preparing audit clock · "+clockSent);if(PriceEditor.tubeDraft!=null){op.put("blocked_tubes.json",PriceEditor.tubeDraft.toString().getBytes(StandardCharsets.UTF_8));log("Tubes: BLOCKED — writable fields not identified");}op.put("requested.eva",payload);log("WRITE · "+rows.size()+" changed selections · "+payload.length+" bytes"+(requestedAsset==null?"":" · IC106 "+requestedAsset));log(Eva.text(payload));
             log("Preparing target identity check");if(beforeSnapshot==null||!C2Settings.meaningful(C2Settings.get(C2Settings.find(beforeSnapshot,"CA1"),1)))throw new IOException("C2 serial not available; READ C2 before writing");Ddcmp targetReader=new Ddcmp(link,1,this::log);byte[] target;if(auto){try{target=targetReader.readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);target=new Ddcmp(link,1,this::log).readAudit();}}else target=targetReader.readAudit();op.put("prewrite.eva",target);if(!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(target)))throw new IOException("Different C2 serial; nothing written");link.rate(initialRate);Thread.sleep(2500);log("WRITE · Sending configuration once (prices / audit settings)");final byte[] after=new Ddcmp(link,1,this::log).writeAndVerify(payload,auto,whoExpected!=null?whoExpected:direct?null:PriceConfiguration.serial(baseline));resultData=after;op.put("readback.eva",after);
             if(beforeSnapshot!=null&&C2Settings.meaningful(C2Settings.get(C2Settings.find(beforeSnapshot,"CA1"),1))&&!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(after)))throw new IOException("Readback payment serial differs from selected device");

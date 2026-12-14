@@ -126,9 +126,11 @@ public final class Ddcmp {
         if(!connected)throw new NoStackException();
         return readConnected();
     }
-    public byte[] readPriceConfiguration(boolean dynamic)throws IOException{
+    public byte[] readPriceConfiguration(boolean dynamic)throws IOException{return readConfigList(dynamic,64);}
+    public byte[] readConfigList(boolean dynamic,int list)throws IOException{
+        if(list!=64&&list!=50)throw new IOException("Only native configuration and dump lists permitted");
         if(dynamic){try{connectDynamic(5);}catch(NoStackException ex){log.accept("Native dynamic negotiation failed; retry standard 2400");link.rate(2400);pending=new byte[0];rx=tx=0;stack(0,10);}}else stack(0,10);
-        log.accept("START/STACK OK · requesting configuration list 64");Frame identity=command(who(),0xE0);rememberWho(identity);log.accept("WHO response: "+hex(identity.body,64));try{return readList(64,3000);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;try{finishWrite();}catch(IOException ignored){}throw new IOException("C2 did not return native configuration List 64: "+ex.getMessage(),ex);}
+        log.accept("START/STACK OK · requesting configuration list "+list);Frame identity=command(who(),0xE0);rememberWho(identity);log.accept("WHO response: "+hex(identity.body,64));try{return readList(list,15000);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;try{finishWrite();}catch(IOException ignored){}throw new IOException("C2 did not return configuration List "+list+": "+ex.getMessage(),ex);}
     }
     private byte[] readConnected()throws IOException{return readConnected(2);}
     private byte[] readConnected(int list)throws IOException{
