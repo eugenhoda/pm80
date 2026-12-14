@@ -76,4 +76,10 @@ public class ProtocolTest {
    byte[] after="ID4*0*1008\r\nLA1*0*3*30*0*0\r\n".getBytes(StandardCharsets.US_ASCII);
    PriceConfiguration.Verification v=PriceConfiguration.inspectPrices(rows,after);assertEquals(1,v.verified);assertEquals(1,v.missing);assertEquals(0,v.mismatch);assertFalse(v.complete());
  }
+
+ @Test public void newSelectionIsNotDiscarded()throws Exception{
+   byte[] before="ID4*0*1008\r\nLA1*0*3*30\r\n".getBytes(StandardCharsets.US_ASCII);
+   java.util.List<PricePlan.Row> entries=java.util.Arrays.asList(new PricePlan.Row(3,103,new java.math.BigDecimal("30"),null),new PricePlan.Row(4,104,new java.math.BigDecimal("40"),null));
+   java.util.List<PricePlan.Row> delta=PriceConfiguration.requestedChanges(entries,before);assertEquals(1,delta.size());assertEquals(4,delta.get(0).cash);assertFalse(PriceConfiguration.baselineCovers(delta,before));assertTrue(new String(PriceConfiguration.buildDirect(delta),StandardCharsets.US_ASCII).contains("LC1*0*4*40"));
+ }
 }

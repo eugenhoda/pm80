@@ -140,6 +140,11 @@ final class PriceConfiguration {
     }
     return "DEVICE / CLOCK\n"+(info.length()==0?"Not reported\n":info.toString())+"\nCOIN TUBES · native audit records\n"+(tubes.length()==0?"Not reported":tubes.toString());
  }
+ static List<PricePlan.Row> requestedChanges(List<PricePlan.Row> entries,byte[] data){
+   Map<Integer,BigDecimal> old;try{old=data==null?Collections.emptyMap():bankValues(data);}catch(Exception ex){old=Collections.emptyMap();}
+   List<PricePlan.Row> result=new ArrayList<>();for(PricePlan.Row r:entries){BigDecimal a=r.price,b=r.keyPrice;if(a!=null&&old.containsKey(r.cash)&&a.compareTo(old.get(r.cash))==0)a=null;if(b!=null&&old.containsKey(r.key)&&b.compareTo(old.get(r.key))==0)b=null;if(a!=null||b!=null)result.add(new PricePlan.Row(r.cash,r.key,a,b));}return result;
+ }
+ static boolean baselineCovers(List<PricePlan.Row> entries,byte[] data){if(data==null)return false;try{Map<Integer,BigDecimal> old=bankValues(data);for(PricePlan.Row r:entries)if((r.price!=null&&!old.containsKey(r.cash))||(r.keyPrice!=null&&!old.containsKey(r.key)))return false;return true;}catch(Exception ex){return false;}}
  static final class Verification {int verified,missing,mismatch;final StringBuilder details=new StringBuilder();boolean complete(){return missing==0&&mismatch==0;}String report(){return "Prices: "+verified+" verified, "+missing+" not reported, "+mismatch+" different\n"+details;}}
  static Verification inspectPrices(List<PricePlan.Row> rows,byte[] after){
    Verification v=new Verification();Map<Integer,BigDecimal> actual;
