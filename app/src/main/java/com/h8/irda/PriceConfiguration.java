@@ -55,7 +55,7 @@ final class PriceConfiguration {
  }
  static String serial(byte[] data)throws IOException{
     String[] fields=identity(data).split("\\*",-1);
-    if(fields.length<2||!fields[1].matches("[A-Za-z0-9]{1,8}"))throw new IOException("Unsupported device serial; cannot confirm write target");
+    if(fields.length<2||!fields[1].matches("[A-Za-z0-9]{1,8}")||fields[1].matches("0+"))throw new IOException("Unsupported device serial; cannot confirm write target");
     return fields[1];
  }
  static byte[] buildBanks(List<PricePlan.Row> rows,byte[] baseline)throws IOException{

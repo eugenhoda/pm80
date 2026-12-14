@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private int activeId=-1;
     @Override public void onCreate(Bundle state){super.onCreate(state);manager=(UsbManager)getSystemService(USB_SERVICE);store=new AuditStore(this);restoreConfig();buildUI();
         IntentFilter p=new IntentFilter(PERMISSION); IntentFilter d=new IntentFilter();d.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);d.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
-        if(Build.VERSION.SDK_INT>=33){registerReceiver(receiver,p,Context.RECEIVER_NOT_EXPORTED);registerReceiver(receiver,d,Context.RECEIVER_NOT_EXPORTED);}else{registerReceiver(receiver,p);registerReceiver(receiver,d);}refreshDevices();}
+        if(Build.VERSION.SDK_INT>=33){registerReceiver(receiver,p,Context.RECEIVER_NOT_EXPORTED);registerReceiver(receiver,d,Context.RECEIVER_NOT_EXPORTED);}else{registerReceiver(receiver,p);registerReceiver(receiver,d);}refreshDevices();if(priceEditor.restoreSession())nav(1);}
     private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
     private GradientDrawable shape(int c){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(dp(13));return g;}
     private TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(dp(2),dp(5),dp(2),dp(5));t.setTextIsSelectable(true);return t;}
@@ -107,7 +107,7 @@ public class MainActivity extends Activity {
         if(busy)return;
         List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());
         if(ds.size()!=1){priceEditor.status.setText("Connect one USB IrDA");return;}
-        resetPriceSession();deviceInfoRead=true;readingPrices=true;request(ds.get(0));
+        resetPriceSession();priceEditor.writeBaselineReady=false;deviceInfoRead=true;readingPrices=true;request(ds.get(0));
     }
     private void readPrices(){
         if(busy)return;
@@ -115,11 +115,11 @@ public class MainActivity extends Activity {
         
         List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());
         if(ds.size()!=1){Toast.makeText(this,"Lidh vetëm një USB IrDA",Toast.LENGTH_LONG).show();return;}
-        readingPrices=true;priceConfiguration=null;priceDeviceId=-1;programming=null;request(ds.get(0));
+        readingPrices=true;priceConfiguration=null;priceDeviceId=-1;priceEditor.writeBaselineReady=false;programming=null;request(ds.get(0));
     }
     private void programPrices(List<PricePlan.Row> rows){
         if(busy)return;
-        if(priceConfiguration==null&&!priceEditor.direct){priceEditor.status.setText("READ first, or NEW for direct programming");return;}
+        if(priceConfiguration==null&&!priceEditor.direct){Toast.makeText(this,"READ first, or NEW for direct programming",Toast.LENGTH_LONG).show();return;}
         try{
             boolean direct=priceEditor.direct;
             List<PricePlan.Row> changes=direct?rows:PriceConfiguration.changes(rows,priceConfiguration);
@@ -146,11 +146,11 @@ public class MainActivity extends Activity {
             else if(auto){try{configData=new Ddcmp(link,1,this::log).readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);configData=new Ddcmp(link,1,this::log).readAudit();}}
             else configData=new Ddcmp(link,1,this::log).readAudit();
             final byte[] data=configData;
-            if(infoRead){final byte[] nativeData=PriceConfiguration.normalizeNative(data);PriceRead nativePrices=PriceRead.parse(nativeData,false);boolean hasPrices=false;try{nativePrices.rows();PriceConfiguration.serial(nativeData);hasPrices=true;}catch(IOException ex){log("Native price baseline unavailable: "+ex.getMessage());}if(hasPrices){priceConfiguration=nativeData;priceDeviceId=d.getDeviceId();}final boolean pricesAvailable=hasPrices;runOnUiThread(()->{if(pricesAvailable)priceEditor.showNative(nativePrices);priceEditor.session(data,"Native configuration received · List 64");priceEditor.status.setText(pricesAvailable?"Read successfully":"Read successfully · price data not reported");});return;}
+            if(infoRead){final byte[] nativeData=PriceConfiguration.normalizeNative(data);PriceRead nativePrices=PriceRead.parse(nativeData,false);boolean hasPrices=false;try{nativePrices.rows();PriceConfiguration.serial(nativeData);hasPrices=true;}catch(IOException ex){log("Native price baseline unavailable: "+ex.getMessage());}if(hasPrices){priceConfiguration=nativeData;priceDeviceId=d.getDeviceId();}final boolean pricesAvailable=hasPrices;runOnUiThread(()->{if(destroyed)return;setBusy(false);nav(1);priceEditor.clearPriceDraft();priceEditor.showNative(nativePrices);priceEditor.writeBaselineReady=pricesAvailable;priceEditor.session(data,"Native configuration received · List 64");priceEditor.status.setText(pricesAvailable?"Read successfully":"Read successfully · price data not reported");});return;}
             PriceRead parsed=null;boolean validPrices=false;try{parsed=PriceRead.parse(data,false);parsed.rows();PriceConfiguration.serial(data);validPrices=true;}catch(Exception ex){log("Price baseline unavailable: "+ex.getMessage());}
             if(validPrices){priceConfiguration=data;priceDeviceId=d.getDeviceId();}
             final PriceRead report=parsed;final boolean ready=validPrices;
-            runOnUiThread(()->{if(destroyed)return;setBusy(false);nav(1);if(ready)try{priceEditor.showNative(report);}catch(Exception ex){log("Price display failed: "+ex.getMessage());}priceEditor.session(data,"List 2");});
+            runOnUiThread(()->{if(destroyed)return;setBusy(false);nav(1);priceEditor.clearPriceDraft();if(report!=null)try{priceEditor.showNative(report);}catch(Exception ex){log("Price display failed: "+ex.getMessage());}priceEditor.writeBaselineReady=ready;priceEditor.session(data,"List 2");});
             return;
         }
         if(writeRows!=null){
@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
             final String clockResult=clock?PriceConfiguration.verifyClock(after,clockSent):"";if(clock)log(clockResult);
             priceConfiguration=null;priceDeviceId=-1;
             final byte[] verifiedData=after;
-            runOnUiThread(()->{priceEditor.done((onlyClock?"Clock command sent":"WRITE OK · prices verified")+(clock?" · "+clockResult:"")+" · ready for next machine");});
+            runOnUiThread(()->{if(destroyed)return;priceEditor.clearPriceDraft();priceEditor.showNative(PriceRead.parse(verifiedData,false));priceEditor.session(verifiedData,"Post-write readback");priceEditor.done((onlyClock?"Clock command sent":"WRITE OK · prices verified")+(clock?" · "+clockResult:"")+" · readback retained");});
             return;
         }
         if(passive){byte[] b=new byte[4096];long until=SystemClock.elapsedRealtime()+30000;while(SystemClock.elapsedRealtime()<until&&captured.size()<Ddcmp.MAX){int n=link.read(b,200);if(n>0){log("RX "+n+" bytes: "+Ddcmp.hex(Arrays.copyOf(b,n),80));runOnUiThread(()->setStatus("Reading • "+captured.size()+" bytes",true));}}byte[] data=captured.toByteArray();if(Eva.looksComplete(data))audit=data;else if(data.length==0)throw new IOException("No bytes received in passive mode");}
@@ -181,7 +181,7 @@ public class MainActivity extends Activity {
         throw last==null?new IOException("No device response"):last;
     }
     private void saveFile(byte[] bytes,int request,String ext,String mime){if(bytes==null||bytes.length==0){Toast.makeText(this,"Nothing to save",Toast.LENGTH_SHORT).show();return;}pendingSave=bytes.clone();String stamp=new SimpleDateFormat("yyyyMMdd_HHmmss",Locale.ROOT).format(new Date());Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"H8_"+stamp+ext);startActivityForResult(i,request);}
-    @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);if(code!=RESULT_OK||data==null||data.getData()==null){pendingSave=null;return;}Uri uri=data.getData();if(request==OPEN||request==JSON||request==FIRMWARE){setBusy(true);worker.submit(()->{try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Cannot open file");ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>Ddcmp.MAX)throw new IOException("File too large");out.write(buf,0,n);}byte[] dataBytes=out.toByteArray();if(request==FIRMWARE){final String result=FirmwareInspection.inspect(dataBytes);runOnUiThread(()->priceEditor.firmwareResult(result));}else if(request==OPEN){runOnUiThread(()->showDetails(dataBytes));}else{List<PricePlan.Row> rows=PricePlan.parse(new String(dataBytes,StandardCharsets.UTF_8));runOnUiThread(()->{resetPendingOperation();priceConfiguration=null;priceEditor.home();priceEditor.load(rows,"");priceEditor.direct=true;priceEditor.openPrices();setBusy(false);nav(1);});}}catch(Exception e){runOnUiThread(()->Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show());}finally{runOnUiThread(()->setBusy(false));}});return;}
+    @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);if(code!=RESULT_OK||data==null||data.getData()==null){pendingSave=null;return;}Uri uri=data.getData();if(request==OPEN||request==JSON||request==FIRMWARE){setBusy(true);worker.submit(()->{try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Cannot open file");ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>Ddcmp.MAX)throw new IOException("File too large");out.write(buf,0,n);}byte[] dataBytes=out.toByteArray();if(request==FIRMWARE){final String result=FirmwareInspection.inspect(dataBytes);runOnUiThread(()->priceEditor.firmwareResult(result));}else if(request==OPEN){runOnUiThread(()->showDetails(dataBytes));}else{List<PricePlan.Row> rows=PricePlan.parse(new String(dataBytes,StandardCharsets.UTF_8));runOnUiThread(()->{resetPendingOperation();priceConfiguration=null;priceEditor.clearPriceDraft();priceEditor.load(rows,"");priceEditor.direct=true;priceEditor.openPrices();setBusy(false);nav(1);});}}catch(Exception e){runOnUiThread(()->Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show());}finally{runOnUiThread(()->setBusy(false));}});return;}
         if(request!=SAVE&&request!=LOG&&request!=RAW&&request!=CONFIG_EXPORT)return;byte[] bytes=pendingSave;pendingSave=null;if(bytes==null){Toast.makeText(this,"No data to save",Toast.LENGTH_SHORT).show();return;}try(OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Cannot open destination");out.write(bytes);Toast.makeText(this,"Saved "+bytes.length+" bytes",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Save failed: "+e.getMessage(),Toast.LENGTH_LONG).show();}}
     @Override protected void onDestroy(){closeOperation();destroyed=true;cancelled=true;worker.shutdownNow();networkWorker.shutdownNow();try{unregisterReceiver(receiver);}catch(Exception ignored){}super.onDestroy();}
 }

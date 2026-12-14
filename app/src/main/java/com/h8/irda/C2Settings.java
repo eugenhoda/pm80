@@ -17,7 +17,16 @@ final class C2Settings {
  static String display(String value){return value.isEmpty()?"Not reported":value;}
  static String amount(byte[] data,String raw){if(raw.isEmpty())return "Not reported";try{int scale=Integer.parseInt(get(find(data,"ID4","IC4"),1));if(scale<0||scale>4)return raw+" (raw units)";return new java.math.BigDecimal(raw).movePointLeft(scale).toPlainString()+" "+currency(data);}catch(Exception ex){return raw+" (raw units)";}}
  static String inventory(byte[] data){return amount(data,get(find(data,"CA15"),1));}
- static String firmware(byte[] data){String[] am=find(data,"AM1"),id=find(data,"ID1","IC1");return "Audit module: "+display(get(am,2))+"\nAudit firmware: "+display(get(am,3))+"\nDevice model: "+display(get(id,2))+"\nDevice software identification (ID103): "+display(get(id,3))+"\nCoin changer firmware: Not separately identified\nCoin validator firmware: Not separately identified\nDisplay firmware: Not separately identified";}
+ static String paymentSerial(byte[] data){return display(get(find(data,"CA1"),1));}
+ static String machineNumber(byte[] data){return display(get(find(data,"ID1","IC1"),6));}
+ static String model(byte[] data){String s=get(find(data,"CA1"),2).trim();return s.isEmpty()?display(get(find(data,"ID1","IC1"),2)):s.replaceAll("\\s+"," ");}
+ static String changerRevision(byte[] data){return display(get(find(data,"CA1"),3));}
+ static String tubeSummary(byte[] data){Tube[] tt=tubes(data);StringBuilder b=new StringBuilder();long min=0,max=0;int n=0;
+  for(Tube x:tt)if(x!=null){n++;min+=(long)x.denomination*x.min;max+=(long)x.denomination*x.max;b.append("Tube ").append(x.name).append(" · ").append(amount(data,""+x.denomination)).append(" · Min ").append(x.min).append(" / Max ").append(x.max).append('\n');}
+  if(n==0)return "MA5 tube configuration not returned by this device.";
+  return b+"Reported min/max value ("+n+"/6 tubes): "+amount(data,""+min)+" / "+amount(data,""+max)+"\nThese fields are not live coin counts.";
+ }
+ static String firmware(byte[] data){String[] am=find(data,"AM1");return "Coin changer: "+model(data)+"\nChanger software revision (CA103): "+changerRevision(data)+"\nAudit module: "+display(get(am,2))+"\nAudit firmware: "+display(get(am,3))+"\nCoin validator firmware: Not separately reported\nDisplay firmware: Not separately reported";}
  static int tubeCount(byte[] data){int n=0;for(Tube t:tubes(data))if(t!=null)n++;return n;}
  static long total(int[] den,int[] counts){long sum=0;for(int i=0;i<6;i++)sum+=(long)den[i]*counts[i];return sum;}
  // Bounded exact-sum dynamic programming, closest reachable value at or below target.
