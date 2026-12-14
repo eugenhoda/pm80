@@ -140,17 +140,30 @@ public class MainActivity extends Activity {
         connection=manager.openDevice(d);if(connection==null)throw new IOException("Cannot open USB device");if(ArkIrda.matches(d)){ark=new ArkIrda(connection,this::log);ark.open(d,initialRate);}else{UsbSerialDriver driver=UsbSerialProber.getDefaultProber().probeDevice(d);if(driver==null||driver.getPorts().isEmpty())throw new IOException("Unsupported USB adapter");port=driver.getPorts().get(0);port.open(connection);port.setParameters(initialRate,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);}final UsbSerialPort active=port;final ArkIrda optical=ark;
         Ddcmp.Link link=new Ddcmp.Link(){public void rate(int baud)throws IOException{if(optical!=null)optical.setRate(baud);else active.setParameters(baud,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);}public void write(byte[] b)throws IOException{if(cancelled)throw new InterruptedIOException("Cancelled");if(optical!=null)optical.write(b,2000);else active.write(b,2000);}public int read(byte[] b,int timeout)throws IOException{if(cancelled)throw new InterruptedIOException("Cancelled");int n=optical!=null?optical.read(b,timeout):active.read(b,timeout);if(n>0&&captured.size()+n<=Ddcmp.MAX)captured.write(b,0,n);return n;}};
         if(priceRead){
-            log(infoRead?"READ CONFIG · native List 64 (no sales audit)":"READ PRICES · fast List 2 extraction");
-            byte[] configData;
-            if(infoRead){configData=new Ddcmp(link,1,this::log).readPriceConfiguration(auto);}
-            else if(auto){try{configData=new Ddcmp(link,1,this::log).readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);configData=new Ddcmp(link,1,this::log).readAudit();}}
-            else configData=new Ddcmp(link,1,this::log).readAudit();
-            final byte[] data=configData;
-            if(infoRead){final byte[] nativeData=PriceConfiguration.normalizeNative(data);PriceRead nativePrices=PriceRead.parse(nativeData,false);boolean hasPrices=false;try{nativePrices.rows();PriceConfiguration.serial(nativeData);hasPrices=true;}catch(IOException ex){log("Native price baseline unavailable: "+ex.getMessage());}if(hasPrices){priceConfiguration=nativeData;priceDeviceId=d.getDeviceId();}final boolean pricesAvailable=hasPrices;runOnUiThread(()->{if(destroyed)return;setBusy(false);nav(1);priceEditor.clearPriceDraft();priceEditor.showNative(nativePrices);priceEditor.writeBaselineReady=pricesAvailable;priceEditor.session(data,"Native configuration received · List 64");priceEditor.status.setText(pricesAvailable?"Read successfully":"Read successfully · price data not reported");});return;}
-            PriceRead parsed=null;boolean validPrices=false;try{parsed=PriceRead.parse(data,false);parsed.rows();PriceConfiguration.serial(data);validPrices=true;}catch(Exception ex){log("Price baseline unavailable: "+ex.getMessage());}
+            log("READ C2 · List 2 (non-resetting)");
+            Ddcmp primary=new Ddcmp(link,1,this::log);
+            byte[] data;
+            if(auto){try{data=primary.readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);primary=new Ddcmp(link,1,this::log);data=primary.readAudit();}}
+            else data=primary.readAudit();
+            PriceRead parsed=PriceRead.parse(data,false);boolean hasPrices=false,validPrices=false;
+            try{parsed.rows();hasPrices=true;}catch(Exception ex){log("List 2 price table: "+ex.getMessage());}
+            if(hasPrices)try{PriceConfiguration.serial(data);validPrices=true;}catch(Exception ex){log("Write identity unavailable: "+ex.getMessage());}
+            byte[] extra=null;String note="List 64 not needed";
+            if(infoRead||!hasPrices||C2Settings.tubeCount(data)<6){
+                note="List 64 not returned";
+                try{
+                    log("Additional native configuration read · List 64");link.rate(initialRate);Thread.sleep(2500);
+                    Ddcmp nativeReader=new Ddcmp(link,1,this::log);
+                    byte[] candidate=nativeReader.readPriceConfiguration(auto);
+                    if(C2Settings.sameDevice(data,candidate,primary.readWhoSerial(),nativeReader.readWhoSerial())){
+                        extra=candidate;note="List 64 received · identity matched";
+                    }else{note="List 64 identity unconfirmed · not merged";log(note);}
+                }catch(Exception ex){note="List 64 unavailable: "+ex.getMessage();log(note);}
+            }
+            final byte[] capturedData=data,additional=extra;final String resultNote=note;
+            final PriceRead report=PriceRead.parse(C2Settings.viewData(data,extra),false);final boolean ready=validPrices;
             if(validPrices){priceConfiguration=data;priceDeviceId=d.getDeviceId();}
-            final PriceRead report=parsed;final boolean ready=validPrices;
-            runOnUiThread(()->{if(destroyed)return;setBusy(false);nav(1);priceEditor.clearPriceDraft();if(report!=null)try{priceEditor.showNative(report);}catch(Exception ex){log("Price display failed: "+ex.getMessage());}priceEditor.writeBaselineReady=ready;priceEditor.session(data,"List 2");});
+            runOnUiThread(()->{if(destroyed)return;setBusy(false);nav(1);priceEditor.clearPriceDraft();priceEditor.showNative(report);priceEditor.writeBaselineReady=ready;priceEditor.session(capturedData,"List 2",additional,resultNote);});
             return;
         }
         if(writeRows!=null){

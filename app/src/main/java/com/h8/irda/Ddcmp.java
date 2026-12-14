@@ -21,6 +21,8 @@ public final class Ddcmp {
     static String hex(byte[] b,int max) { StringBuilder s=new StringBuilder();for(int i=0;i<Math.min(b.length,max);i++){int v=u(b[i]);s.append(HEX[v>>>4]).append(HEX[v&15]).append(' ');}if(b.length>max)s.append("…");return s.toString().trim(); }
     static int bcd(int x) { return ((x/10)<<4)|(x%10); }
     static byte[] who() { Calendar d=Calendar.getInstance(); return bytes(0x77,0xE0,0,0,0,0,0,bcd(d.get(Calendar.DAY_OF_MONTH)),bcd(d.get(Calendar.MONTH)+1),bcd(d.get(Calendar.YEAR)%100),bcd(d.get(Calendar.HOUR_OF_DAY)),bcd(d.get(Calendar.MINUTE)),bcd(d.get(Calendar.SECOND)),0,0,0x0B); }
+    private String readWhoSerial=""; public String readWhoSerial(){return readWhoSerial;}
+    private void rememberWho(Frame identity){if(identity.body.length>=15)readWhoSerial=new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII).trim();}
     private final Link link; private final Consumer<String> log; private final int addr; private int rx=0,tx=0; private byte[] pending=new byte[0]; private long lastRxLog=0; private int rxLogBytes=0; private static final char[] HEX="0123456789ABCDEF".toCharArray();
     public Ddcmp(Link l,int a,Consumer<String> logger) {link=l;addr=a;log=logger;}
     private static long now(){return System.nanoTime()/1000000;}
@@ -126,11 +128,11 @@ public final class Ddcmp {
     }
     public byte[] readPriceConfiguration(boolean dynamic)throws IOException{
         if(dynamic)connectDynamic(5);else stack(0,10);
-        log.accept("START/STACK OK · requesting configuration list 64");Frame identity=command(who(),0xE0);log.accept("WHO response: "+hex(identity.body,64));try{return readList(64,3000);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;try{finishWrite();}catch(IOException ignored){}throw new IOException("C2 did not return native configuration List 64: "+ex.getMessage(),ex);}
+        log.accept("START/STACK OK · requesting configuration list 64");Frame identity=command(who(),0xE0);rememberWho(identity);log.accept("WHO response: "+hex(identity.body,64));try{return readList(64,3000);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;try{finishWrite();}catch(IOException ignored){}throw new IOException("C2 did not return native configuration List 64: "+ex.getMessage(),ex);}
     }
     private byte[] readConnected()throws IOException{return readConnected(2);}
     private byte[] readConnected(int list)throws IOException{
-        log.accept("STACK received"); Frame identity=command(who(),0xE0); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
+        log.accept("STACK received"); Frame identity=command(who(),0xE0);rememberWho(identity); if(identity.body.length>=15)log.accept("Device identification: "+new String(identity.body,7,8,java.nio.charset.StandardCharsets.US_ASCII));
         return readList(list,15000);
     }
     private byte[] readList(int list,int responseTimeout)throws IOException{

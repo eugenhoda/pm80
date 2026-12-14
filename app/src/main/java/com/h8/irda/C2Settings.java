@@ -17,6 +17,35 @@ final class C2Settings {
  static String display(String value){return value.isEmpty()?"Not reported":value;}
  static String amount(byte[] data,String raw){if(raw.isEmpty())return "Not reported";try{int scale=Integer.parseInt(get(find(data,"ID4","IC4"),1));if(scale<0||scale>4)return raw+" (raw units)";return new java.math.BigDecimal(raw).movePointLeft(scale).toPlainString()+" "+currency(data);}catch(Exception ex){return raw+" (raw units)";}}
  static String inventory(byte[] data){return amount(data,get(find(data,"CA15"),1));}
+ static boolean meaningful(String s){return s!=null&&!s.trim().isEmpty()&&!s.trim().matches("0+");}
+ static boolean sameDevice(byte[] a,byte[] b,String wa,String wb){
+  String x=get(find(a,"CA1"),1),y=get(find(b,"CA1"),1);
+  if(meaningful(x)&&meaningful(y))return x.equals(y);
+  return meaningful(wa)&&meaningful(wb)&&wa.replaceFirst("^0+","").equals(wb.replaceFirst("^0+",""));
+ }
+ // Only supplement record families absent from the primary capture; never overwrite
+ // List 2 records, invent an identity, or use the combined view as a write baseline.
+ static byte[] viewData(byte[] primary,byte[] extra){
+  if(primary==null)return null;
+  if(extra==null)return PriceConfiguration.normalizeNative(primary);
+  byte[] p=PriceConfiguration.normalizeNative(primary),q=PriceConfiguration.normalizeNative(extra);
+  StringBuilder out=new StringBuilder(Eva.text(p)).append("\r\n");Set<String> existing=new HashSet<>();
+  for(String l:Eva.text(p).split("\\r\\n|\\r|\\n"))existing.add(l.split("\\*",-1)[0]);
+  for(String l:Eva.text(q).split("\\r\\n|\\r|\\n")){String k=l.split("\\*",-1)[0];if(!existing.contains(k)&&k.matches("ID[1-7]|CA1|CA15|CA17|AM1|MA[1-5]|MC[1-5]|LA1|PA1|CC1"))out.append(l).append("\r\n");}
+  return out.toString().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+ }
+ static String coinSummary(byte[] data){
+  if(data==null)return "Read C2 first";StringBuilder b=new StringBuilder();
+  for(String l:Eva.text(data).split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);
+   if(r[0].equals("CA11"))b.append(amount(data,get(r,1))).append(": accepted ").append(display(get(r,2))).append(" · cashbox ").append(display(get(r,3))).append(" · tubes ").append(display(get(r,4))).append('\n');
+  }
+  return b.length()==0?"No coin acceptance counters reported.":b.toString();
+ }
+ static String inventoryCounts(byte[] data){
+  if(data==null)return "Not reported";StringBuilder b=new StringBuilder();
+  for(String l:Eva.text(data).split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);if(r[0].equals("CA17"))b.append(amount(data,get(r,2))).append(" · ").append(display(get(r,3))).append(" coins (type ").append(get(r,1)).append(")\n");}
+  return b.length()==0?"Current individual coin counts not reported":b.toString();
+ }
  static String paymentSerial(byte[] data){return display(get(find(data,"CA1"),1));}
  static String machineNumber(byte[] data){return display(get(find(data,"ID1","IC1"),6));}
  static String model(byte[] data){String s=get(find(data,"CA1"),2).trim();return s.isEmpty()?display(get(find(data,"ID1","IC1"),2)):s.replaceAll("\\s+"," ");}
