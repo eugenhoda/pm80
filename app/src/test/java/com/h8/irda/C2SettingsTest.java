@@ -16,6 +16,10 @@ public class C2SettingsTest {
   assertFalse(C2Settings.sameDevice(a,b,"12345678","87654321"));
   byte[] conflicting="ID4*2*1978\r\nLC1*0*3*50\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);assertEquals(0,PriceRead.parse(C2Settings.viewData(a,conflicting),false).la1);
  }
+ @Test public void ca15SixTubeCountsReconcile()throws Exception{
+  byte[] b=("ID4*0*1008\r\nCA15*2090*1*19*18*18*3*3*18\r\nMA5*2*MinMax A*50*0*21\r\nMA5*3*MinMax B*20*0*20\r\nMA5*4*MinMax C*20*0*20\r\nMA5*5*MinMax D*10*0*9\r\nMA5*6*MinMax E*10*0*9\r\nMA5*7*MinMax F*20*0*20\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+  assertArrayEquals(new int[]{19,18,18,3,3,18},C2Settings.currentTubeCounts(b));assertNull(C2Settings.currentTubeCounts(new String(b,java.nio.charset.StandardCharsets.US_ASCII).replace("2090","2091").getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+ }
  @Test public void tubeReadAndAllocation()throws Exception{
   byte[] b="ID4*0*1008\r\nMA5*2*MinMax A*50*33*40\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
   assertEquals("ALL",C2Settings.currency(b));assertEquals(40,C2Settings.tubes(b)[0].max);

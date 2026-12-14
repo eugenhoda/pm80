@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
         else if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(a)){UsbDevice d=i.getParcelableExtra(UsbManager.EXTRA_DEVICE); if(busy&&d!=null&&activeId==d.getDeviceId()){cancelled=true; if(waiting){waiting=false;awaiting=null;resetPendingOperation();setBusy(false);}setStatus("USB disconnected",false);} refreshDevices();}
         else if(UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(a))refreshDevices();
     }};
-    private int activeId=-1;
+    private int activeId=-1; private volatile String configWho="";
     @Override public void onCreate(Bundle state){super.onCreate(state);manager=(UsbManager)getSystemService(USB_SERVICE);store=new AuditStore(this);restoreConfig();buildUI();
         IntentFilter p=new IntentFilter(PERMISSION); IntentFilter d=new IntentFilter();d.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);d.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         if(Build.VERSION.SDK_INT>=33){registerReceiver(receiver,p,Context.RECEIVER_NOT_EXPORTED);registerReceiver(receiver,d,Context.RECEIVER_NOT_EXPORTED);}else{registerReceiver(receiver,p);registerReceiver(receiver,d);}refreshDevices();if(priceEditor.restoreSession())nav(1);}
@@ -140,16 +140,28 @@ public class MainActivity extends Activity {
         connection=manager.openDevice(d);if(connection==null)throw new IOException("Cannot open USB device");if(ArkIrda.matches(d)){ark=new ArkIrda(connection,this::log);ark.open(d,initialRate);}else{UsbSerialDriver driver=UsbSerialProber.getDefaultProber().probeDevice(d);if(driver==null||driver.getPorts().isEmpty())throw new IOException("Unsupported USB adapter");port=driver.getPorts().get(0);port.open(connection);port.setParameters(initialRate,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);}final UsbSerialPort active=port;final ArkIrda optical=ark;
         Ddcmp.Link link=new Ddcmp.Link(){public void rate(int baud)throws IOException{if(optical!=null)optical.setRate(baud);else active.setParameters(baud,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);}public void write(byte[] b)throws IOException{if(cancelled)throw new InterruptedIOException("Cancelled");if(optical!=null)optical.write(b,2000);else active.write(b,2000);}public int read(byte[] b,int timeout)throws IOException{if(cancelled)throw new InterruptedIOException("Cancelled");int n=optical!=null?optical.read(b,timeout):active.read(b,timeout);if(n>0&&captured.size()+n<=Ddcmp.MAX)captured.write(b,0,n);return n;}};
         if(priceRead){
+            if(infoRead){
+                log("READ PRICES · independent native List 64");
+                Ddcmp reader=new Ddcmp(link,1,this::log);byte[] nativeBytes=reader.readPriceConfiguration(auto);
+                final byte[] previous=priceEditor.sessionData;final String previousWho=configWho;
+                final byte[] nativeData=nativeBytes;final boolean same=previous!=null&&C2Settings.sameDevice(previous,nativeBytes,previousWho,reader.readWhoSerial());
+                if(previous!=null&&!same)throw new IOException("Native read identity not matched; previous capture retained");
+                final byte[] primary=previous==null?nativeData:previous;final byte[] extra=previous==null?null:nativeData;
+                final PriceRead report=PriceRead.parse(C2Settings.viewData(primary,extra),false);
+                configWho=reader.readWhoSerial();
+                runOnUiThread(()->{if(destroyed)return;setBusy(false);nav(1);priceEditor.clearPriceDraft();priceEditor.showNative(report);priceEditor.session(primary,"Independent native read",extra,"List 64 received");priceEditor.openPrices();});
+                return;
+            }
             log("READ C2 · List 2 (non-resetting)");
             Ddcmp primary=new Ddcmp(link,1,this::log);
             byte[] data;
             if(auto){try{data=primary.readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);primary=new Ddcmp(link,1,this::log);data=primary.readAudit();}}
             else data=primary.readAudit();
-            PriceRead parsed=PriceRead.parse(data,false);boolean hasPrices=false,validPrices=false;
+            configWho=primary.readWhoSerial();PriceRead parsed=PriceRead.parse(data,false);boolean hasPrices=false,validPrices=false;
             try{parsed.rows();hasPrices=true;}catch(Exception ex){log("List 2 price table: "+ex.getMessage());}
             if(hasPrices)try{PriceConfiguration.serial(data);validPrices=true;}catch(Exception ex){log("Write identity unavailable: "+ex.getMessage());}
             byte[] extra=null;String note="List 64 not needed";
-            if(infoRead||!hasPrices||C2Settings.tubeCount(data)<6){
+            if(!hasPrices||C2Settings.tubeCount(data)<6){
                 note="List 64 not returned";
                 try{
                     log("Additional native configuration read · List 64");link.rate(initialRate);Thread.sleep(2500);

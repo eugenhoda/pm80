@@ -43,8 +43,14 @@ final class C2Settings {
   }
   return b.length()==0?"No coin acceptance counters reported.":b.toString();
  }
+ // C2 CA15: total, flag, then six tube counters. Accept only if
+ // the exact six denominations and counters reconcile to the monetary total.
+ static int[] currentTubeCounts(byte[] data){
+  String[] r=find(data,"CA15");Tube[] ts=tubes(data);if(r.length!=9)return null;
+  int[] n=new int[6],v=new int[6];try{long expected=Long.parseLong(r[1]);for(int i=0;i<6;i++){if(ts[i]==null)return null;v[i]=ts[i].denomination;n[i]=Integer.parseInt(r[i+3]);if(n[i]<0||n[i]>1000)return null;}return total(v,n)==expected?n:null;}catch(Exception ex){return null;}
+ }
  static String inventoryCounts(byte[] data){
-  if(data==null)return "Not reported";StringBuilder b=new StringBuilder();
+  if(data==null)return "Not reported";StringBuilder b=new StringBuilder();int[] counts=currentTubeCounts(data);if(counts!=null){Tube[] ts=tubes(data);for(int i=0;i<6;i++)b.append("Tube ").append(ts[i].name).append(": ").append(counts[i]).append(" coins\n");return b.toString();}
   for(String l:Eva.text(data).split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);if(r[0].equals("CA17"))b.append(amount(data,get(r,2))).append(" · ").append(display(get(r,3))).append(" coins (type ").append(get(r,1)).append(")\n");}
   return b.length()==0?"Current individual coin counts not reported":b.toString();
  }
