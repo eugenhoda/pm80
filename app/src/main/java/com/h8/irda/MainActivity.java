@@ -111,6 +111,7 @@ public class MainActivity extends Activity {
     }
     private void readPrices(){
         if(busy)return;
+        deviceInfoRead=false;
         
         List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());
         if(ds.size()!=1){Toast.makeText(this,"Lidh vetëm një USB IrDA",Toast.LENGTH_LONG).show();return;}
@@ -146,10 +147,10 @@ public class MainActivity extends Activity {
             else configData=new Ddcmp(link,1,this::log).readAudit();
             final byte[] data=configData;
             if(infoRead){final byte[] nativeData=PriceConfiguration.normalizeNative(data);PriceRead nativePrices=PriceRead.parse(nativeData,false);boolean hasPrices=false;try{nativePrices.rows();PriceConfiguration.serial(nativeData);hasPrices=true;}catch(IOException ex){log("Native price baseline unavailable: "+ex.getMessage());}if(hasPrices){priceConfiguration=nativeData;priceDeviceId=d.getDeviceId();}final boolean pricesAvailable=hasPrices;runOnUiThread(()->{if(pricesAvailable)priceEditor.showNative(nativePrices);priceEditor.session(data,"Native configuration received · List 64");priceEditor.status.setText(pricesAvailable?"Read successfully":"Read successfully · price data not reported");});return;}
-            final PriceRead report=PriceRead.parse(data,false);
-            boolean validPrices=false;try{report.rows();PriceConfiguration.serial(data);validPrices=true;}catch(IOException ex){log("Price baseline unavailable: "+ex.getMessage());}
+            PriceRead parsed=null;boolean validPrices=false;try{parsed=PriceRead.parse(data,false);parsed.rows();PriceConfiguration.serial(data);validPrices=true;}catch(Exception ex){log("Price baseline unavailable: "+ex.getMessage());}
             if(validPrices){priceConfiguration=data;priceDeviceId=d.getDeviceId();}
-            runOnUiThread(()->{priceEditor.showNative(report);priceEditor.session(data,"Compatibility data · List 2");log("Price configuration loaded: "+report.summary());});
+            final PriceRead report=parsed;final boolean ready=validPrices;
+            runOnUiThread(()->{if(destroyed)return;setBusy(false);nav(1);if(ready)try{priceEditor.showNative(report);}catch(Exception ex){log("Price display failed: "+ex.getMessage());}priceEditor.session(data,"List 2");});
             return;
         }
         if(writeRows!=null){
@@ -171,7 +172,7 @@ public class MainActivity extends Activity {
         if(passive){byte[] b=new byte[4096];long until=SystemClock.elapsedRealtime()+30000;while(SystemClock.elapsedRealtime()<until&&captured.size()<Ddcmp.MAX){int n=link.read(b,200);if(n>0){log("RX "+n+" bytes: "+Ddcmp.hex(Arrays.copyOf(b,n),80));runOnUiThread(()->setStatus("Reading • "+captured.size()+" bytes",true));}}byte[] data=captured.toByteArray();if(Eva.looksComplete(data))audit=data;else if(data.length==0)throw new IOException("No bytes received in passive mode");}
         else if(auto){try{audit=new Ddcmp(link,1,this::log).readDynamic(5);}catch(Ddcmp.NoStackException ex){log("Dynamic negotiation did not complete; fallback to standard 2400");link.rate(2400);audit=new Ddcmp(link,1,this::log).readAudit();}}else audit=readAtRate(link,optical,active,initialRate,false);
         final byte[] complete=audit;final long elapsed=SystemClock.elapsedRealtime()-readStarted;runOnUiThread(()->{if(destroyed)return;if(complete!=null){setStatus(String.format(Locale.ROOT,"Audit i lexuar · %.2f s",elapsed/1000.0),true);matchPanel.setVisibility(View.VISIBLE);clientText.setText("Identifikuesi: "+Eva.identityLabel(complete)+"\nKlienti: i pakonfirmuar");result.setText("Audit gati · GD duke u kontrolluar");setBusy(false);lookupWorker(complete);}else setStatus("Raw capture finished",true);});
-        }catch(Exception e){log("ERROR: "+e.getMessage());runOnUiThread(()->{if(!destroyed){setStatus(cancelled?"Stopped":(priceRead?"READ PRICES: ":writeRows!=null?"WRITE: ":"Read failed: ")+e.getMessage(),false);Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();if(priceRead||writeRows!=null){priceEditor.status.setText((infoRead?"Native configuration unavailable: ":priceRead?"READ PRICES: ":"WRITE: ")+e.getMessage());priceEditor.summary.setText((infoRead?"Native configuration unavailable":priceRead?"READ failed":"WRITE failed")+" · see Logs");if(writeRows!=null){priceEditor.staged=null;priceEditor.done("WRITE outcome unknown · READ before retry. "+e.getMessage());}}result.setText("No complete audit. Open Advanced / diagnostics to save the log and raw capture.");}});}
+        }catch(Exception e){log("ERROR: "+e.getMessage());runOnUiThread(()->{if(!destroyed){setStatus(cancelled?"Stopped":(priceRead?"READ PRICES: ":writeRows!=null?"WRITE: ":"Read failed: ")+e.getMessage(),false);Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();if(priceRead||writeRows!=null){priceEditor.status.setVisibility(View.VISIBLE);priceEditor.status.setText((infoRead?"Native configuration unavailable: ":priceRead?"READ PRICES: ":"WRITE: ")+e.getMessage());priceEditor.summary.setText((infoRead?"Native configuration unavailable":priceRead?"READ failed":"WRITE failed")+" · see Logs");if(writeRows!=null){priceEditor.staged=null;priceEditor.done("WRITE outcome unknown · READ before retry. "+e.getMessage());}}result.setText("No complete audit. Open Advanced / diagnostics to save the log and raw capture.");}});}
         finally{readingPrices=false;programming=null;directProgramming=false;syncClock=false;clockOnly=false;deviceInfoRead=false;rawBytes=captured.size()>0?captured.toByteArray():null;try{if(port!=null)port.close();}catch(Exception ignored){}if(ark!=null)ark.close();if(connection!=null)connection.close();if(audit==null||priceRead||writeRows!=null)runOnUiThread(()->setBusy(false));}}
     private byte[] readAtRate(Ddcmp.Link link,ArkIrda optical,UsbSerialPort port,int preferred,boolean auto)throws IOException{
         LinkedHashSet<Integer> rates=new LinkedHashSet<>();rates.add(preferred);if(auto)for(int r:new int[]{115200,2400,9600,19200,4800,38400})rates.add(r);
