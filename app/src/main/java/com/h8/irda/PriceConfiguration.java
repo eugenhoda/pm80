@@ -140,6 +140,15 @@ final class PriceConfiguration {
     }
     return "DEVICE / CLOCK\n"+(info.length()==0?"Not reported\n":info.toString())+"\nCOIN TUBES · native audit records\n"+(tubes.length()==0?"Not reported":tubes.toString());
  }
+ static final class Verification {int verified,missing,mismatch;final StringBuilder details=new StringBuilder();boolean complete(){return missing==0&&mismatch==0;}String report(){return "Prices: "+verified+" verified, "+missing+" not reported, "+mismatch+" different\n"+details;}}
+ static Verification inspectPrices(List<PricePlan.Row> rows,byte[] after){
+   Verification v=new Verification();Map<Integer,BigDecimal> actual;
+   try{actual=bankValues(after);}catch(Exception ex){actual=Collections.emptyMap();v.details.append("Readback parser: ").append(ex.getMessage()).append('\n');}
+   for(PricePlan.Row r:rows){inspectValue(v,actual,r.cash,r.price);inspectValue(v,actual,r.key,r.keyPrice);}return v;
+ }
+ static void inspectValue(Verification v,Map<Integer,BigDecimal> actual,int n,BigDecimal desired){
+   if(desired==null)return;BigDecimal found=actual.get(n);if(found==null){v.missing++;v.details.append(n).append(": not reported; requested ").append(desired).append('\n');}else if(found.compareTo(desired)!=0){v.mismatch++;v.details.append(n).append(": expected ").append(desired).append(", reported ").append(found).append('\n');}else{v.verified++;v.details.append(n).append(": verified ").append(found).append('\n');}
+ }
  static void verifyDirect(List<PricePlan.Row> rows,byte[] after)throws IOException{
     Map<Integer,BigDecimal> actual=bankValues(after);for(PricePlan.Row r:rows){check(actual,r.cash,r.price,0);check(actual,r.key,r.keyPrice,0);}
  }

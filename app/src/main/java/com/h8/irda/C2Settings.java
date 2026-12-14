@@ -63,6 +63,8 @@ final class C2Settings {
   if(n==0)return "MA5 tube configuration not returned by this device.";
   return b+"Reported min/max value ("+n+"/6 tubes): "+amount(data,""+min)+" / "+amount(data,""+max)+"\nThese fields are not live coin counts.";
  }
+ static String tubeHighTotal(byte[] data){Tube[] ts=tubes(data);long total=0;for(Tube t:ts){if(t==null)return "Not reported";total+=(long)t.denomination*t.max;}return amount(data,""+total);}
+ static String clockReport(byte[] data){String[] id=find(data,"ID5","IC5");if(id.length>2)return "Reported device clock: "+get(id,1)+" "+get(id,2);String[] ea=find(data,"EA3");if(ea.length>3)return "Last interrogation: "+get(ea,2)+" "+get(ea,3)+" (not live clock)";return "Device clock not reported";}
  static String firmware(byte[] data){String[] am=find(data,"AM1");return "Coin changer: "+model(data)+"\nChanger software revision (CA103): "+changerRevision(data)+"\nAudit module: "+display(get(am,2))+"\nAudit firmware: "+display(get(am,3))+"\nCoin validator firmware: Not separately reported\nDisplay firmware: Not separately reported";}
  static int tubeCount(byte[] data){int n=0;for(Tube t:tubes(data))if(t!=null)n++;return n;}
  static long total(int[] den,int[] counts){long sum=0;for(int i=0;i<6;i++)sum+=(long)den[i]*counts[i];return sum;}

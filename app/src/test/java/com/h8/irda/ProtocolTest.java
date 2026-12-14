@@ -70,4 +70,10 @@ public class ProtocolTest {
   String payload=new String(PriceConfiguration.withAsset(PriceConfiguration.buildDirect(rows),"0","123456"),StandardCharsets.US_ASCII);
   assertTrue(payload.contains("LC1*0*3*70"));assertFalse(payload.contains("LC1*1*"));assertTrue(payload.contains("IC1*0*****123456\r\n"));
  }
+
+ @Test public void partialSingleBankReadback(){
+   java.util.List<PricePlan.Row> rows=java.util.Collections.singletonList(new PricePlan.Row(3,103,new java.math.BigDecimal("30"),new java.math.BigDecimal("30")));
+   byte[] after="ID4*0*1008\r\nLA1*0*3*30*0*0\r\n".getBytes(StandardCharsets.US_ASCII);
+   PriceConfiguration.Verification v=PriceConfiguration.inspectPrices(rows,after);assertEquals(1,v.verified);assertEquals(1,v.missing);assertEquals(0,v.mismatch);assertFalse(v.complete());
+ }
 }
