@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService networkWorker=Executors.newSingleThreadExecutor(); private long lookupGeneration=0;
     private UsbManager manager; private UsbDevice awaiting;
+    private boolean nativePending; private HenriNative.Snapshot nativeBefore; private int[] nativeMax,nativeFloat; private int nativeAdapter=-1;
     private TextView status, result, diagnostic, info, liveTrace, writeTrace; private ScrollView liveScroll, writeScroll; private Button read, stop, save, open, logButton, rawButton;
     private final TextView[] tabLabels=new TextView[4];private final PriceEditor.Glyph[] tabIcons=new PriceEditor.Glyph[4];private LinearLayout readPage,writePage,filesPage,settingsPage,matchPanel; private TextView clientText,pricePreview,settingsStatus; private EditText clientInput; private PriceEditor priceEditor; private List<PricePlan.Row> programming; private boolean readingPrices; private byte[] priceConfiguration; private int priceDeviceId=-1; private boolean directProgramming; private boolean syncClock,clockOnly,deviceInfoRead; private Spinner operators; private Button refreshMatch; private AuditStore store; private ServerTransfer.Config config; private ServerTransfer.Snapshot snapshot; private volatile AuditStore.Entry currentEntry; private long lastLog; private boolean logUiQueued; private ProgressBar progress; private Spinner baud, mode; private LinearLayout root;
     private AlertDialog operationDialog;private TextView operationTrace,operationTitle;private ScrollView operationScroll;private boolean busy=false, waiting=false; private volatile boolean cancelled=false; private volatile byte[] audit,rawBytes; private volatile Future<?> task;
@@ -52,7 +53,7 @@ public class MainActivity extends Activity {
         stop=button("Ndalo",false);stop.setVisibility(View.GONE);stop.setOnClickListener(v->{cancelled=true;if(waiting){waiting=false;awaiting=null;setBusy(false);setStatus("Anuluar",false);}else setStatus("Duke ndaluar…",false);});add(stop);
         liveScroll=new ScrollView(this);liveScroll.setBackground(shape(PANEL));liveTrace=text("TX/RX · gati",12,GREEN);liveTrace.setTypeface(Typeface.MONOSPACE);liveScroll.addView(liveTrace);liveScroll.setVisibility(View.GONE);
         matchPanel=page(readPage);matchPanel.setPadding(dp(10),dp(8),dp(10),dp(8));matchPanel.setBackground(shape(PANEL));matchPanel.setVisibility(View.GONE);root=matchPanel;clientText=text("",18,WHITE);add(clientText);clientInput=field(matchPanel,"Emri i klientit (opsional)","",false);add(text("Operatori",14,WHITE));operators=spinner(new String[]{});add(operators);refreshMatch=button("Rifresko GD",false);refreshMatch.setOnClickListener(v->lookup());add(refreshMatch);result=text("",14,GREEN);add(result);save=button("RUAJ AUDITIN",true);save.setEnabled(false);save.setOnClickListener(v->saveCurrent());add(save);
-        root=writePage;priceEditor=new PriceEditor(this,writePage,()->pick(JSON),()->{nav(2);},this::programPrices,this::readPrices,this::resetPriceSession,this::syncClockNow,this::readDeviceInfo);writeScroll=new ScrollView(this);writeScroll.setBackground(shape(PANEL));writeTrace=text("TX/RX · gati",12,GREEN);writeTrace.setTypeface(Typeface.MONOSPACE);writeScroll.addView(writeTrace);priceEditor.attachLogs(writeScroll);priceEditor.logAction=this::openLogs;priceEditor.combinedWrite=this::programCombined;priceEditor.blockedWrite=this::logBlockedConfiguration;priceEditor.firmwareImport=()->pick(FIRMWARE);priceEditor.exportConfig=(bytes,ext)->saveFile(bytes,CONFIG_EXPORT,ext,ext.equals(".json")?"application/json":"application/octet-stream");pricePreview=text("",15,WHITE);
+        root=writePage;priceEditor=new PriceEditor(this,writePage,()->pick(JSON),()->{nav(2);},this::programPrices,this::readPrices,this::resetPriceSession,this::syncClockNow,this::readDeviceInfo);writeScroll=new ScrollView(this);writeScroll.setBackground(shape(PANEL));writeTrace=text("TX/RX · gati",12,GREEN);writeTrace.setTypeface(Typeface.MONOSPACE);writeScroll.addView(writeTrace);priceEditor.attachLogs(writeScroll);priceEditor.nativeServiceRead=this::readHenri;priceEditor.nativeServiceWrite=this::writeHenri;priceEditor.logAction=this::openLogs;priceEditor.combinedWrite=this::programCombined;priceEditor.blockedWrite=this::logBlockedConfiguration;priceEditor.firmwareImport=()->pick(FIRMWARE);priceEditor.exportConfig=(bytes,ext)->saveFile(bytes,CONFIG_EXPORT,ext,ext.equals(".json")?"application/json":"application/octet-stream");pricePreview=text("",15,WHITE);
         root=settingsPage;add(text("Konfigurimi i serverit",21,GREEN));Button setup=button("Konfiguro lidhjen",true);setup.setOnClickListener(v->settings());add(setup);settingsStatus=text("",14,WHITE);add(settingsStatus);Button credentials=button("Autentikimi SMB (nëse kërkohet)",false);credentials.setOnClickListener(v->credentials(null));add(credentials);Button test=button("Testo lidhjen",false);test.setOnClickListener(v->testConnection());add(test);
         add(text("Advanced / diagnostics",16,GREEN));mode=spinner(new String[]{"DDCMP read-only","Passive serial capture"});add(mode);baud=spinner(new String[]{"AUTO","2400","9600","19200","4800","38400","115200"});baud.setSelection(0);add(baud);diagnostic=text("No communication yet.",12,WHITE);diagnostic.setTypeface(Typeface.MONOSPACE);Button viewLog=button("View communication logs",false);viewLog.setOnClickListener(v->openLogs());add(viewLog);logButton=button("SAVE diagnostic log",false);logButton.setOnClickListener(v->{byte[] bytes;synchronized(trace){bytes=trace.toString().getBytes(StandardCharsets.UTF_8);}saveFile(bytes,LOG,".txt","text/plain");});add(logButton);rawButton=button("SAVE raw capture (.bin)",false);rawButton.setEnabled(false);rawButton.setOnClickListener(v->saveFile(rawBytes,RAW,".bin","application/octet-stream"));add(rawButton);
         LinearLayout bottom=new LinearLayout(this);bottom.setPadding(dp(6),dp(6),dp(6),dp(5));bottom.setBackgroundColor(0xff14202a);String[] tabs={"Read","Config","Files","Settings"},icons={"scan","sliders","folder","settings"};for(int i=0;i<tabs.length;i++){final int n=i;LinearLayout bt=new LinearLayout(this);bt.setOrientation(1);bt.setGravity(Gravity.CENTER);tabIcons[i]=new PriceEditor.Glyph(this,icons[i],0xff82949e);bt.addView(tabIcons[i],new LinearLayout.LayoutParams(dp(26),dp(26)));tabLabels[i]=text(tabs[i],12,0xff82949e);tabLabels[i].setTextIsSelectable(false);tabLabels[i].setPadding(0,dp(2),0,0);bt.addView(tabLabels[i]);bt.setContentDescription(tabs[i]);bt.setFocusable(true);bt.setOnClickListener(v->nav(n));bottom.addView(bt,new LinearLayout.LayoutParams(0,dp(55),1));}shell.addView(bottom);open=button("Hap EVA",false);nav(0);}
@@ -96,7 +97,7 @@ public class MainActivity extends Activity {
         operationDialog=new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert).setView(p).setCancelable(false).setNegativeButton("STOP",null).create();operationDialog.show();operationDialog.getButton(-2).setOnClickListener(v->{cancelled=true;operationTitle.setText("Stopping…");operationDialog.getButton(-2).setEnabled(false);if(waiting){waiting=false;awaiting=null;resetPendingOperation();setBusy(false);}});
     }
     private void closeOperation(){if(operationDialog!=null){operationDialog.dismiss();operationDialog=null;}operationTrace=null;operationTitle=null;operationScroll=null;}
-    private void resetPendingOperation(){pendingClock=null;pendingAsset=null;assetSerial=null;expectedWho=null;readingPrices=false;programming=null;directProgramming=false;syncClock=false;clockOnly=false;deviceInfoRead=false;}
+    private void resetPendingOperation(){nativePending=false;nativeMax=null;nativeFloat=null;pendingClock=null;pendingAsset=null;assetSerial=null;expectedWho=null;readingPrices=false;programming=null;directProgramming=false;syncClock=false;clockOnly=false;deviceInfoRead=false;}
     private void resetPriceSession(){if(busy)return;pendingClock=null;syncClock=false;clockOnly=false;deviceInfoRead=false;priceConfiguration=null;priceDeviceId=-1;programming=null;directProgramming=false;readingPrices=false;}
     private void syncClockNow(){
         if(busy)return;
@@ -110,8 +111,62 @@ public class MainActivity extends Activity {
         if(ds.size()!=1){priceEditor.status.setText("Connect one USB IrDA");return;}
         resetPriceSession();priceEditor.writeBaselineReady=false;deviceInfoRead=true;readingPrices=true;request(ds.get(0));
     }
+    private UsbDevice henriDevice()throws IOException{
+        List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());
+        if(ds.size()!=1||!HenriUsbTransport.matches(ds.get(0)))throw new IOException("Connect wired NRI HENRI USB 155D:0005. Optical ARK3116 does not expose native configuration blocks.");
+        return ds.get(0);
+    }
+    private void readHenri(){if(busy)return;try{UsbDevice d=henriDevice();nativeMax=null;nativeFloat=null;requestHenri(d);}catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}}
+    private void writeHenri(int[] maximum,int[] floats){
+        if(busy)return;try{UsbDevice d=henriDevice();
+            if(nativeBefore==null||nativeAdapter!=d.getDeviceId())throw new IOException("Read this HENRI/C2 again first");
+            HenriNative.editLimits(nativeBefore.limits,maximum,floats);
+            nativeMax=maximum.clone();nativeFloat=floats.clone();requestHenri(d);
+        }catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
+    }
+    private void requestHenri(UsbDevice d){
+        nativePending=true;cancelled=false;activeId=d.getDeviceId();synchronized(trace){trace.setLength(0);}setBusy(true);showOperation(nativeMax==null?"Reading native C2 configuration":"Writing native tube limits");
+        if(manager.hasPermission(d)){start(d);return;}awaiting=d;waiting=true;
+        try{PendingIntent pi=PendingIntent.getBroadcast(this,0,new Intent(PERMISSION).setPackage(getPackageName()),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);manager.requestPermission(d,pi);}
+        catch(Exception ex){awaiting=null;waiting=false;resetPendingOperation();setBusy(false);Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
+    }
+    private void runHenri(UsbDevice d){
+        final int[] maximum=nativeMax,floats=nativeFloat;final HenriNative.Snapshot baseline=nativeBefore;
+        final boolean writing=maximum!=null;String validator="Not returned";HenriNative.Snapshot got=null;
+        OperationCapture op=new OperationCapture(this,writing?"NATIVE_WRITE_TUBES":"NATIVE_READ");
+        String outcome="Native operation incomplete";
+        try{
+            log("Preparing native HENRI service · "+describe(d));
+            try(HenriNative h=new HenriNative(new HenriUsbTransport(manager,d,()->cancelled))){
+                h.begin();
+                if(writing){
+                    op.put("block02_before.bin",baseline.limits);op.put("block02_requested.bin",HenriNative.editLimits(baseline.limits,maximum,floats));
+                    log("Preparing tube limits · checking identity and baseline");got=h.writeTubeLimits(baseline,maximum,floats);
+                }else got=h.readSnapshot();
+            }
+            if(writing){
+                log("Preparing independent reconnect readback");
+                HenriNative.Snapshot expected=got;
+                try(HenriNative h=new HenriNative(new HenriUsbTransport(manager,d,()->cancelled))){
+                    h.begin();got=h.readSnapshot();
+                    if(!Arrays.equals(expected.identity,got.identity)||!Arrays.equals(expected.limits,got.limits))throw new IOException("Tube limits not verified after reconnect");
+                }
+            }
+            op.put("block01_cassette.bin",got.cassette);op.put("block02_limits.bin",got.limits);op.put("block03_operating.bin",got.operating);op.put("identity.bin",got.identity);
+            try(HenriNative h=new HenriNative(new HenriUsbTransport(manager,d,()->cancelled))){h.begin();validator=h.firmware(HenriNative.VALIDATOR);}catch(Exception ex){log("Validator version not returned: "+ex.getMessage());}
+            if(cancelled)throw new InterruptedIOException("Cancelled");
+            nativeBefore=got;nativeAdapter=d.getDeviceId();outcome=writing?"Tube limits verified after reconnect":"Native configuration read";
+        }catch(Exception ex){nativeBefore=null;nativeAdapter=-1;got=null;outcome="ERROR: "+ex.getMessage()+(writing?" · outcome unknown; read before retry":"");log(outcome);}
+        finally{
+            final HenriNative.Snapshot done=got;final String version=validator,message=outcome;File zip=null;
+            try{String logs;synchronized(trace){logs=trace.toString();}zip=op.finish("HENRI",message,logs);}catch(Exception ex){log("Diagnostic save failed: "+ex.getMessage());}
+            final File resultZip=zip;nativePending=false;nativeMax=null;nativeFloat=null;
+            runOnUiThread(()->{if(destroyed)return;setBusy(false);if(done!=null){nav(1);priceEditor.showHenri(done,version,message);}else{priceEditor.nativeSnapshot=null;priceEditor.nativeError(message);}if(resultZip!=null)showOperationResult(message,resultZip);});
+        }
+    }
     private void readPrices(){
         if(busy)return;
+        List<UsbDevice> connected=new ArrayList<>(manager.getDeviceList().values());if(connected.size()==1&&HenriUsbTransport.matches(connected.get(0))){readHenri();return;}
         deviceInfoRead=false;
         
         List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());
@@ -155,7 +210,7 @@ public class MainActivity extends Activity {
         if(ds.size()==1)request(ds.get(0));else{String[] names=new String[ds.size()];for(int i=0;i<names.length;i++)names[i]=describe(ds.get(i));new AlertDialog.Builder(this).setTitle("Select USB IrDA adapter").setItems(names,(d,i)->request(ds.get(i))).show();}}
     private void request(UsbDevice d){operationBefore=(readingPrices||programming!=null)&&priceEditor.sessionData!=null?priceEditor.sessionData.clone():null;cancelled=false;activeId=d.getDeviceId();if(!readingPrices&&programming==null){lookupGeneration++;refreshMatch.setEnabled(true);operators.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,new String[]{}));audit=null;rawBytes=null;currentEntry=null;snapshot=null;matchPanel.setVisibility(View.GONE);clientInput.setText("");result.setText("");}synchronized(trace){trace.setLength(0);}liveTrace.setText("TX/RX · starting");writeTrace.setText("TX/RX · starting");log("USB "+describe(d));setBusy(true);showOperation(clockOnly?"Synchronizing clock":programming!=null?"Writing configuration":deviceInfoRead?"Reading native configuration":readingPrices?"Reading C2 configuration":"Reading audit");
         if(manager.hasPermission(d)){start(d);return;}awaiting=d;waiting=true;setStatus("Allow USB access on Android",true);try{PendingIntent pi=PendingIntent.getBroadcast(this,0,new Intent(PERMISSION).setPackage(getPackageName()),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);manager.requestPermission(d,pi);}catch(Exception e){awaiting=null;waiting=false;resetPendingOperation();setBusy(false);setStatus(e.toString(),false);}}
-    private void start(UsbDevice d){final int rate=baud.getSelectedItemPosition()==0?0:Integer.parseInt(baud.getSelectedItem().toString());final boolean passive=mode.getSelectedItemPosition()==1;setStatus("Reading…",true);task=worker.submit(()->readDevice(d,rate,passive));}
+    private void start(UsbDevice d){if(nativePending){task=worker.submit(()->runHenri(d));return;}final int rate=baud.getSelectedItemPosition()==0?0:Integer.parseInt(baud.getSelectedItem().toString());final boolean passive=mode.getSelectedItemPosition()==1;setStatus("Reading…",true);task=worker.submit(()->readDevice(d,rate,passive));}
     private void readDevice(UsbDevice d,int rate,boolean passive){final long readStarted=SystemClock.elapsedRealtime();final List<PricePlan.Row> writeRows=programming;final boolean priceRead=readingPrices;final boolean direct=directProgramming;final boolean clock=syncClock,onlyClock=clockOnly,infoRead=deviceInfoRead;final boolean auto=rate==0;int initialRate=auto?2400:rate;UsbDeviceConnection connection=null;UsbSerialPort port=null;ArkIrda ark=null;ByteArrayOutputStream captured=new ByteArrayOutputStream();final byte[] beforeSnapshot=operationBefore;Runnable completion=null;OperationCapture op=new OperationCapture(this,priceRead?"READ_CONFIG":writeRows!=null?"WRITE_CONFIG":"READ_AUDIT");byte[] resultData=null;String outcome="FAILED / incomplete";final String requestedAsset=pendingAsset,originalAssetSerial=assetSerial,whoExpected=expectedWho;try{
         connection=manager.openDevice(d);if(connection==null)throw new IOException("Cannot open USB device");if(ArkIrda.matches(d)){ark=new ArkIrda(connection,this::log);ark.open(d,initialRate);}else{UsbSerialDriver driver=UsbSerialProber.getDefaultProber().probeDevice(d);if(driver==null||driver.getPorts().isEmpty())throw new IOException("Unsupported USB adapter");port=driver.getPorts().get(0);port.open(connection);port.setParameters(initialRate,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);}final UsbSerialPort active=port;final ArkIrda optical=ark;
         Ddcmp.Link link=new Ddcmp.Link(){public void rate(int baud)throws IOException{if(optical!=null)optical.setRate(baud);else active.setParameters(baud,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);}public void write(byte[] b)throws IOException{op.wire("TX",b,b.length);if(cancelled)throw new InterruptedIOException("Cancelled");if(optical!=null)optical.write(b,2000);else active.write(b,2000);}public int read(byte[] b,int timeout)throws IOException{if(cancelled)throw new InterruptedIOException("Cancelled");int n=optical!=null?optical.read(b,timeout):active.read(b,timeout);if(n>0){op.wire("RX",b,n);if(captured.size()+n<=Ddcmp.MAX)captured.write(b,0,n);}return n;}};

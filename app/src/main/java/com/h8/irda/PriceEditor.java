@@ -16,6 +16,8 @@ import java.math.BigDecimal;
 import org.json.*;
 
 final class PriceEditor {
+ interface NativeWrite {void run(int[] maximum,int[] floats);}
+ Runnable nativeServiceRead=()->{}; NativeWrite nativeServiceWrite=(m,f)->{}; HenriNative.Snapshot nativeSnapshot; String nativeValidator="Not returned";
  final Activity a; final LinearLayout page; final File dir; final EditText[] cash=new EditText[100],key=new EditText[100];final LinearLayout[] lines=new LinearLayout[100];final CheckBox sync;final EditText name,search;final TextView status; boolean updating; boolean direct; final CheckBox autoClock; boolean clockAuto=true; LinearLayout editorPanel; Button submit; Runnable resetSession; boolean busy; LinearLayout systems,c2,sections,detail,priceHost; TextView summary; byte[] sessionData; String source=""; List<PricePlan.Row> staged=null; ScrollView logs; boolean selected; Runnable readPricesAction; LinearLayout configMenu; Runnable logAction=()->{}; Runnable writeAction; TextView serialLabel; boolean hasPriceBaseline; LinearLayout resultsPage; boolean resultsAvailable; static byte[] ramCapture,ramAdditional; static String ramOrigin="",ramNote=""; byte[] additionalData; String nativeNote=""; byte[] viewData(){return C2Settings.viewData(sessionData,additionalData);} TextView priceReadInfo; boolean writeBaselineReady; Runnable nativeReadAction=()->{}; static JSONObject tubeDraft,machineDraft; static String draftSerial=""; boolean openPricesAfterRead; int bankMode=0,reportedBanks=0; Spinner bankSelector; LinearLayout priceHeader; boolean writeOutcomeUnknown,priceDirty; static String manualClock="",changerFile="",validatorFile=""; static byte[] changerFirmware,validatorFirmware; java.util.function.Consumer<String> blockedWrite=x->{}; static boolean ramClock,ramWriteOutcomeUnknown; static boolean fullYearClock=false; static int ramBank; static String ramPriceDraft=""; String flashTarget=""; Runnable leaveDraft=()->{}; interface CombinedWrite{void run(List<PricePlan.Row> rows,String asset,boolean clock);} CombinedWrite combinedWrite=(r,n,b)->{}; Runnable firmwareImport=()->{}; java.util.function.BiConsumer<byte[],String> exportConfig=(b,x)->{};
  static final int BG=0xff101820,PANEL=0xff1c2a36,GREEN=0xff36d6a3,WHITE=0xffe8f0f5;
  PriceEditor(Activity a,LinearLayout page,Runnable importFile,Runnable files,java.util.function.Consumer<List<PricePlan.Row>> program,Runnable readPrices,Runnable resetSession,Runnable clockOnly,Runnable deviceInfo){this.resetSession=resetSession;this.a=a;this.page=page;dir=new File(a.getFilesDir(),"price-plans");dir.mkdirs();this.readPricesAction=readPrices;this.nativeReadAction=deviceInfo;
@@ -35,6 +37,7 @@ final class PriceEditor {
  Runnable readDevice=()->{if(busy)return;Runnable go=()->{openPricesAfterRead=false;readPrices.run();};if(hasPending())new AlertDialog.Builder(a).setMessage("Discard staged changes and read again?").setNegativeButton("Cancel",null).setPositiveButton("Read",(x,y)->go.run()).show();else go.run();};
  writeAction=()->reviewWrite();
  btn(sections,"READ C2",readDevice,false);
+ label(sections,"IrDA audit/price or wired HENRI native service (auto-detected).",13,WHITE);
  label(sections,"Read the connected C2 to open its configuration.",14,WHITE);
  configMenu=new LinearLayout(a);configMenu.setOrientation(1);page.addView(configMenu);
  btn(configMenu,"‹ Configuration",()->show(resultsPage),false);label(configMenu,"Diagnostics",25,WHITE);
@@ -178,11 +181,30 @@ final class PriceEditor {
   label(detail,"Machine number changes can reset existing audit totals. IC106 support must be confirmed by readback.",13,WHITE);
  }
  void limitsPage(){tubePage();}
+ void nativeError(String message){compactDetail("Native C2 service");label(detail,message,15,WHITE);btn(detail,"READ C2 (HENRI)",()->nativeServiceRead.run(),false);btn(detail,"BACK TO CONFIG",()->show(sessionData==null?c2:resultsPage),false);}
+ void showHenri(HenriNative.Snapshot snap,String validator,String message){
+  nativeSnapshot=snap;nativeValidator=validator;compactDetail("Native C2 configuration");
+  label(detail,message,15,GREEN);label(detail,"Wired HENRI · separate from optical prices and audits",13,WHITE);
+  label(detail,"Changer: "+snap.firmware+"\nValidator: "+validator,15,WHITE);
+  label(detail,"Tubes A–F · configured maximum and float coins",18,GREEN);
+  int[] maximum=snap.maximum(),floats=snap.floats(),stock=snap.security();
+  LinearLayout graph=card(detail,PANEL);LinearLayout gr=row(graph);
+  EditText[] maxFields=new EditText[6],floatFields=new EditText[6];
+  for(int i=0;i<6;i++){LinearLayout col=new LinearLayout(a);col.setOrientation(1);col.setGravity(Gravity.CENTER);gr.addView(col,new LinearLayout.LayoutParams(0,-2,1));label(col,String.valueOf((char)('A'+i)),14,WHITE);TubeGraphic tg=new TubeGraphic(a);col.addView(tg,new LinearLayout.LayoutParams(-1,dp(95)));tg.setValues(floats[i],maximum[i]);label(col,maximum[i]==0?"Auto":String.valueOf(maximum[i]),13,GREEN);}
+  label(detail,"Tube · maximum · float · security stock",13,WHITE);
+  for(int i=0;i<6;i++){LinearLayout r=row(detail);cell(r,String.valueOf((char)('A'+i)),0.5f);maxFields[i]=price(r);maxFields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);maxFields[i].setText(String.valueOf(maximum[i]));floatFields[i]=price(r);floatFields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);floatFields[i].setText(String.valueOf(floats[i]));cell(r,String.valueOf(stock[i]),0.6f);}
+  label(detail,"Maximum 0 = full-sensor control. Use only capacities approved for the installed cassette.",13,WHITE);
+  btn(detail,"WRITE NATIVE TUBE CHANGES",()->{try{int[] m=new int[6],f=new int[6];for(int i=0;i<6;i++){m[i]=number(maxFields[i],255);f[i]=number(floatFields[i],255);}byte[] next=HenriNative.editLimits(snap.limits,m,f);if(Arrays.equals(next,snap.limits)){toast("No changes");return;}new AlertDialog.Builder(a).setTitle("Write native tube settings").setMessage("Only maximum and float levels will change. Verify the cassette capacity. Selling modes, bank count and coin acceptance are not included.").setNegativeButton("Cancel",null).setPositiveButton("Write",(d,w)->nativeServiceWrite.run(m,f)).show();}catch(Exception ex){toast(ex.getMessage());}},false);
+  label(detail,"Selling modes / price banks / coin inhibition / cassette denomination: native raw data only; parameter mapping not verified. Firmware flashing remains unavailable.",14,WHITE);
+  btn(detail,"NATIVE RAW BLOCKS",()->{detailPage("Native raw configuration","Block 01: "+nativeHex(snap.cassette)+"\n\nBlock 02: "+nativeHex(snap.limits)+"\n\nBlock 03: "+nativeHex(snap.operating));btn(detail,"BACK TO NATIVE SERVICE",()->showHenri(snap,validator,message),false);},false);
+  btn(detail,"READ NATIVE C2 AGAIN",()->nativeServiceRead.run(),false);btn(detail,"BACK TO CONFIG",()->show(sessionData==null?c2:resultsPage),false);
+ }
+ static String nativeHex(byte[] b){StringBuilder s=new StringBuilder();for(byte v:b)s.append(String.format(Locale.ROOT,"%02X ",v&255));return s.toString();}
  void versionPage(){
   if(!requireRead())return;compactDetail("Flash");
   label(detail,"Coin changer",19,GREEN);label(detail,"Installed: "+C2Settings.changerRevision(viewData())+"\n"+C2Settings.model(viewData()),15,WHITE);btn(detail,"SELECT CHANGER FIRMWARE (.cxp)",()->{flashTarget="changer";firmwareImport.run();},false);if(!changerFile.isEmpty())label(detail,changerFile,13,WHITE);
   label(detail,"Coin validator",19,GREEN);label(detail,"Installed firmware: not separately reported",15,WHITE);btn(detail,"SELECT VALIDATOR FIRMWARE (.cxa / .cxb)",()->{flashTarget="validator";firmwareImport.run();},false);if(!validatorFile.isEmpty())label(detail,validatorFile,13,WHITE);
-  label(detail,"Firmware selection and inspection only. Flash is independent of WRITE ALL CHANGES. No bootloader transfer is implemented; target compatibility and programming protocol must be established first.",13,WHITE);
+  btn(detail,"READ NATIVE FIRMWARE VERSIONS (HENRI)",()->nativeServiceRead.run(),false);label(detail,"Firmware selection and inspection only. Flash is independent of WRITE ALL CHANGES. No bootloader transfer is implemented; target compatibility and programming protocol must be established first.",13,WHITE);
   btn(detail,"CLEAR FLASH SELECTION",()->{changerFile="";validatorFile="";changerFirmware=null;validatorFirmware=null;versionPage();},false);
  }
  void firmwareResult(String value,byte[] bytes){if(!requireRead())return;if(value.contains("Length / checksum mismatches: 0\n")&&value.contains("End record: true")){if(flashTarget.equals("changer")){changerFile=value;changerFirmware=bytes.clone();}else if(flashTarget.equals("validator")){validatorFile=value;validatorFirmware=bytes.clone();}}detailPage("Firmware inspection",value);btn(detail,"BACK TO FLASH",()->versionPage(),false);}
@@ -200,7 +222,7 @@ final class PriceEditor {
   btn(resultsPage,"WRITE ALL CHANGES",()->reviewWrite(),false);
   btn(resultsPage,"READ ANOTHER C2",()->new AlertDialog.Builder(a).setMessage("Replace this session after a successful new read? Pending edits will be discarded.").setNegativeButton("Cancel",null).setPositiveButton("Read",(d,w)->{openPricesAfterRead=false;readPricesAction.run();}).show(),false);
   btn(resultsPage,"CLEAR SESSION",()->new AlertDialog.Builder(a).setMessage("Clear this device and pending changes from RAM? Saved logs and audits are retained.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{resetSession.run();home();show(c2);}).show(),false);
-  btn(resultsPage,"Diagnostics / logs",()->show(configMenu),false);show(resultsPage);
+  btn(resultsPage,"NATIVE SERVICE (wired HENRI)",()->nativeServiceRead.run(),false);btn(resultsPage,"Diagnostics / logs",()->show(configMenu),false);show(resultsPage);
  }
  void session(byte[] data,String origin){session(data,origin,null,"");}
  void session(byte[] data,String origin,byte[] extra,String note){leaveDraft=()->{};String serial=C2Settings.paymentSerial(data);if(!serial.equals(draftSerial)||serial.equals("Not reported")){tubeDraft=null;machineDraft=null;}selected=true;sessionData=data.clone();additionalData=extra==null?null:extra.clone();nativeNote=note;ramCapture=data.clone();ramAdditional=additionalData;ramNote=note;ramOrigin=origin;source=origin;sections.setVisibility(View.VISIBLE);summary.setText("READ OK · "+origin);serialLabel.setText("Payment serial: "+C2Settings.paymentSerial(data));openReadResults();updatePriceInfo();}

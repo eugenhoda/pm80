@@ -59,6 +59,7 @@ final class HenriNative implements AutoCloseable {
         if(!meaningful)throw new IOException("Invalid native identity");return id;
     }
     String firmware(int address)throws IOException{
+        if(address==VALIDATOR){command(VALIDATOR,1,new byte[0]);command(VALIDATOR,3,new byte[0]);}
         if(address!=CHANGER&&address!=VALIDATOR)throw new IOException("Unknown firmware target");
         byte[] r=command(address,2,bytes(2));
         if(r.length==0)throw new IOException("Version not returned");
@@ -78,7 +79,7 @@ final class HenriNative implements AutoCloseable {
     Snapshot readSnapshot()throws IOException{
         byte[] id=identity();String fw=firmware(CHANGER);
         byte[] cassette=readBlock(1,0),limits=readBlock(LIMITS,0),operating=readBlock(3,0);
-        if(!fw.startsWith("C2P")||limits.length!=46||cassette.length!=30||readBlock(LIMITS,1).length!=0)throw new IOException("Unknown C2 native schema: "+fw+" / block 02 length "+limits.length);
+        if(!fw.startsWith("C2P")||limits.length!=46||cassette.length!=30||operating.length!=22||readBlock(LIMITS,1).length!=0)throw new IOException("Unknown C2 native schema: "+fw+" / block 02 length "+limits.length);
         if(!Arrays.equals(id,identity()))throw new IOException("C2 identity changed");
         return new Snapshot(id,fw,limits,cassette,operating);
     }
