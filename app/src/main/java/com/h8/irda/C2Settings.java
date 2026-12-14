@@ -20,6 +20,7 @@ final class C2Settings {
  static boolean meaningful(String s){return s!=null&&!s.trim().isEmpty()&&!s.trim().matches("0+");}
  static boolean sameDevice(byte[] a,byte[] b,String wa,String wb){
   String x=get(find(a,"CA1"),1),y=get(find(b,"CA1"),1);
+  if(meaningful(wa)&&meaningful(wb)&&!wa.replaceFirst("^0+","").equals(wb.replaceFirst("^0+","")))return false;
   if(meaningful(x)&&meaningful(y))return x.equals(y);
   return meaningful(wa)&&meaningful(wb)&&wa.replaceFirst("^0+","").equals(wb.replaceFirst("^0+",""));
  }
@@ -29,9 +30,10 @@ final class C2Settings {
   if(primary==null)return null;
   if(extra==null)return PriceConfiguration.normalizeNative(primary);
   byte[] p=PriceConfiguration.normalizeNative(primary),q=PriceConfiguration.normalizeNative(extra);
+  String[] a4=find(p,"ID4"),b4=find(q,"ID4");boolean conflict=false;for(int i=1;i<=2;i++){String a=get(a4,i),b=get(b4,i);if(!a.isEmpty()&&!b.isEmpty()&&!a.equals(b))conflict=true;}
   StringBuilder out=new StringBuilder(Eva.text(p)).append("\r\n");Set<String> existing=new HashSet<>();
   for(String l:Eva.text(p).split("\\r\\n|\\r|\\n"))existing.add(l.split("\\*",-1)[0]);
-  for(String l:Eva.text(q).split("\\r\\n|\\r|\\n")){String k=l.split("\\*",-1)[0];if(!existing.contains(k)&&k.matches("ID[1-7]|CA1|CA15|CA17|AM1|MA[1-5]|MC[1-5]|LA1|PA1|CC1"))out.append(l).append("\r\n");}
+  for(String l:Eva.text(q).split("\\r\\n|\\r|\\n")){String k=l.split("\\*",-1)[0];if(!existing.contains(k)&&(!conflict||!k.matches("CA15|CA17|MA[1-5]|MC[1-5]|LA1|PA1"))&&k.matches("ID[1-7]|CA1|CA15|CA17|AM1|MA[1-5]|MC[1-5]|LA1|PA1|CC1"))out.append(l).append("\r\n");}
   return out.toString().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
  }
  static String coinSummary(byte[] data){

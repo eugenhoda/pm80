@@ -74,7 +74,7 @@ final class PriceEditor {
  void show(LinearLayout target){for(LinearLayout p:new LinearLayout[]{systems,c2,detail,priceHost,configMenu,resultsPage})if(p!=null)p.setVisibility(p==target?View.VISIBLE:View.GONE);if(logs!=null)logs.setVisibility(View.GONE);ViewParent parent=page.getParent();while(parent!=null&&!(parent instanceof ScrollView))parent=parent.getParent();if(parent instanceof ScrollView){final ScrollView sc=(ScrollView)parent;sc.post(()->sc.scrollTo(0,0));}}
  void attachLogs(ScrollView sc){logs=sc;sc.setVisibility(View.GONE);}
  void leaveSystems(){if(busy)return;selected=false;show(systems);}
- void openPrices(){if(busy)return;show(priceHost);editorPanel.setVisibility(View.VISIBLE);updatePriceInfo();}
+ void openPrices(){if(busy)return;show(priceHost);editorPanel.setVisibility(hasPriceBaseline||direct||staged!=null?View.VISIBLE:View.GONE);updatePriceInfo();}
  void updatePriceInfo(){
   if(priceReadInfo==null)return;
   if(direct){priceReadInfo.setText("Direct programming · explicitly entered prices");return;}
@@ -82,7 +82,7 @@ final class PriceEditor {
   PriceRead r=PriceRead.parse(viewData(),false);
   String message="Received LA1: "+r.la1+" · PA1: "+r.pa1;
   if(hasPriceBaseline)message+="\nPrice table loaded"+(writeBaselineReady?" · ready to stage":" · read-only, write target not verified");
-  else message+="\nNo supported bank prices decoded. Blank means not reported, not zero. Open RAW PRICE RECORDS.";
+  else message+="\nNo supported bank prices decoded. No zero prices will be invented. Open RAW PRICE RECORDS or NEW for manual entry.";message+="\n"+nativeNote;
   priceReadInfo.setText(message);
  }
  void newPrice(){if(busy)return;if(writeBaselineReady||direct){wheel();return;}
