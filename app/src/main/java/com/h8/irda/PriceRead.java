@@ -16,7 +16,7 @@ final class PriceRead {
             int s=Integer.parseInt(r[1]);if(scale>=0&&s!=scale)throw new IOException("Conflicting ID4 scales");scale=s;
         }
         if(!r[0].equals("LA1")||r.length<4||!r[1].matches("[01]")||!r[2].matches("[0-9]{1,3}")||!r[3].matches("[0-9]{1,8}"))continue;
-        int n=Integer.parseInt(r[2]);if(n<1||n>100)continue;
+        int n=Integer.parseInt(r[2]),bank=Integer.parseInt(r[1]);if(n<1||n>(bank==0?200:100))continue;
         int k=n+100*Integer.parseInt(r[1]);BigDecimal price=new BigDecimal(r[3]);
         BigDecimal previous=values.put(k,price);if(previous!=null&&previous.compareTo(price)!=0)throw new IOException("Conflicting LA1 price: "+k);
     }
@@ -29,6 +29,7 @@ final class PriceRead {
     if(result.isEmpty())throw new IOException("No supported LA1 price records");
     return result;
  }
+ boolean flat200(){if((bankMask()&2)!=0)return false;for(String l:raw.split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);if(r.length>=4&&r[0].equals("LA1")&&r[1].equals("0")&&r[2].matches("[0-9]{1,3}")&&r[3].matches("[0-9]{1,8}")){int n=Integer.parseInt(r[2]);if(n>100&&n<=200)return true;}}return false;}
  int bankMask(){int mask=0;for(String l:raw.split("\\r\\n|\\r|\\n")){String[] r=l.split("\\*",-1);if(r.length>=4&&r[0].equals("LA1")&&r[1].matches("[01]")&&r[2].matches("[0-9]{1,3}")&&r[3].matches("[0-9]{1,8}")){int n=Integer.parseInt(r[2]);if(n>=1&&n<=100)mask|=1<<Integer.parseInt(r[1]);}}return mask;}
  static boolean mappingVerified(byte[] data){return false;}
 }
