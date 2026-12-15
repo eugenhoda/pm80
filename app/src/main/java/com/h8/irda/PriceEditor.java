@@ -50,7 +50,7 @@ final class PriceEditor {
  detail=new LinearLayout(a);detail.setOrientation(1);page.addView(detail);
  priceHost=new LinearLayout(a);priceHost.setOrientation(1);page.addView(priceHost);
  LinearLayout ph=row(priceHost);btn(ph,"‹ Back",()->{if(!priceDirty||stagePrices(false))openReadResults();},true);btn(ph,"NEW",()->newPrice(),true);btn(ph,"IMPORT",()->{if(staged!=null){Toast.makeText(a,"Write or discard staged changes first",Toast.LENGTH_LONG).show();return;}importFile.run();},true);
- label(priceHost,"Prices",25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);priceReadInfo=label(priceHost,"Read a device or enter a direct price",14,GREEN);bankSelector=new Spinner(a);bankSelector.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Select price banks","100 × 1 · MONETA","100 × 2 · MONETA + CHIAVE"}));priceHost.addView(bankSelector);btn(priceHost,"SAVE & BACK",()->{if(!priceDirty||stagePrices(false))openReadResults();},false);
+ label(priceHost,"Prices",25,WHITE).setTypeface(null,android.graphics.Typeface.BOLD);priceReadInfo=label(priceHost,"Read a device or enter a direct price",14,GREEN);bankSelector=new Spinner(a);bankSelector.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"Select price addressing","1 × 200 · Single bank","2 × 100 · Dual bank"}));priceHost.addView(bankSelector);btn(priceHost,"SAVE & BACK",()->{if(!priceDirty||stagePrices(false))openReadResults();},false);
  editorPanel=card(priceHost,PANEL);
  sync=new CheckBox(a);sync.setText("SYNC MONETA + CHIAVE");sync.setTextColor(WHITE);sync.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));sync.setChecked(true);editorPanel.addView(sync);
  search=edit(editorPanel,"Kërko linjën",false);LinearLayout header=row(editorPanel);priceHeader=header;cell(header,"MONETA",1);cell(header,"ALL",1.4f);cell(header,"CHIAVE",1);cell(header,"ALL",1.4f);
@@ -76,25 +76,26 @@ final class PriceEditor {
   PriceRead r=PriceRead.parse(viewData(),false);
   String message="Received LA1: "+r.la1+" · PA1: "+r.pa1+"\n"+(reportedBanks==3?"Detected 100 × 2 · both banks reported":reportedBanks==1?"100 × 1 reported · MONETA (second bank not reported)":reportedBanks==2?"Bank 1 reported":"Bank count not reported; choose 100 × 1 or 100 × 2");
   if(hasPriceBaseline)message+="\nPrice table loaded"+(writeBaselineReady?" · ready to stage":" · direct programming available");
-  else message+="\nNo prices returned. Select 100 × 1 / 100 × 2 and enter prices to program. Blank means no change.";if((reportedBanks&2)==0)message+="\nCHIAVE bank not reported. Enable C2 Settings > Operating modes > Selling mode > Price Holding > 2 price lists with cashless, if supported.";message+="\n"+nativeNote;
+  else message+="\nNo prices returned. Select 100 × 1 / 100 × 2 and enter prices to program. Blank means no change.";if(r.flat200())message+="\nSingle bank: selections 101–200 use bank 0.";else if((reportedBanks&2)==0)message+="\nSecond price range not reported.";message+="\n"+nativeNote;
   priceReadInfo.setText(message);
  }
  void setBankMode(int mode){bankMode=mode;if(bankSelector!=null)bankSelector.setSelection(mode);applyBankMode();}
- void applyBankMode(){if(priceHeader==null||sync==null)return;boolean two=bankMode!=1;for(int i=2;i<4;i++)priceHeader.getChildAt(i).setVisibility(two?View.VISIBLE:View.GONE);for(int i=0;i<100;i++)if(lines[i]!=null){lines[i].getChildAt(2).setVisibility(two?View.VISIBLE:View.GONE);key[i].setVisibility(two?View.VISIBLE:View.GONE);}if(!two){updating=true;sync.setChecked(false);updating=false;}sync.setVisibility(two?View.VISIBLE:View.GONE);}
+ boolean flatPriceRange(){return sessionData!=null&&PriceRead.parse(viewData(),false).flat200();}
+ void applyBankMode(){if(priceHeader==null||sync==null)return;boolean two=bankMode!=1||flatPriceRange();for(int i=2;i<4;i++)priceHeader.getChildAt(i).setVisibility(two?View.VISIBLE:View.GONE);for(int i=0;i<100;i++)if(lines[i]!=null){lines[i].getChildAt(2).setVisibility(two?View.VISIBLE:View.GONE);key[i].setVisibility(two?View.VISIBLE:View.GONE);}if(!two){updating=true;sync.setChecked(false);updating=false;}sync.setVisibility(two?View.VISIBLE:View.GONE);}
  void newPrice(){if(busy)return;if(bankMode==0){toast("Choose 100 × 1 or 100 × 2 first");return;}wheel();}
  boolean stagePrices(boolean send){
   if(busy)return false;if(bankMode==0){toast("Choose 100 × 1 or 100 × 2 first");return false;}
-  try{boolean any=false;for(int i=0;i<100;i++)any|=!cash[i].getText().toString().trim().isEmpty()||(bankMode==2&&!key[i].getText().toString().trim().isEmpty());if(!any){staged=null;priceDirty=false;return true;}List<PricePlan.Row> entries=PricePlan.parse(json().toString());
+  try{boolean any=false;for(int i=0;i<100;i++)any|=!cash[i].getText().toString().trim().isEmpty()||((bankMode==2||flatPriceRange())&&!key[i].getText().toString().trim().isEmpty());if(!any){staged=null;priceDirty=false;return true;}List<PricePlan.Row> entries=PricePlan.parse(json().toString());
    entries=PriceConfiguration.requestedChanges(entries,viewData());
    if(entries.isEmpty()){staged=null;priceDirty=false;toast("No changed prices");return true;}if(!writeBaselineReady)direct=true;staged=entries;priceDirty=false;summary.setText(staged.size()+" price rows staged");if(send)reviewWrite();else toast("Saved to session · WRITE to apply");return true;
   }catch(Exception ex){toast(ex.getMessage());return false;}
  }
  void reviewWrite(){
   if(busy||!requireRead())return;leaveDraft.run();if(priceDirty&&!stagePrices(false))return;if(writeOutcomeUnknown){toast("Previous write outcome unknown. READ before retrying.");return;}
-  boolean hasPrices=staged!=null&&!staged.isEmpty(),clock=true;String asset=machineDraft==null?null:machineDraft.optString("requestedMachineNumber",null);
+  boolean hasPrices=staged!=null&&!staged.isEmpty(),clock=autoClock.isChecked();String asset=machineDraft==null?null:machineDraft.optString("requestedMachineNumber",null);
   if(asset!=null&&asset.equals(C2Settings.machineNumber(viewData())))asset=null;
   final String requested=asset;final List<PricePlan.Row> rows=hasPrices?new ArrayList<>(staged):Collections.emptyList();
-  String msg="Prices: "+(hasPrices?rows.size()+" staged rows · "+(bankMode==1?"100 × 1":"100 × 2")+(direct?" · direct LC1":""):"unchanged")+"\nClock: "+"Synchronize with phone"+"\nMachine number: "+(requested==null?"unchanged":requested+" · may reset audit data");
+  String msg="Prices: "+(hasPrices?rows.size()+" staged rows · "+(bankMode==1?"100 × 1":"100 × 2")+(direct?" · direct LC1":""):"unchanged")+"\nClock: "+(clock?"Synchronize with phone":"unchanged")+"\nMachine number: "+(requested==null?"unchanged":requested+" · may reset audit data");
   boolean blocked=tubeDraft!=null;if(tubeDraft!=null)msg+="\nTubes: pending on phone; not included in this transfer.";if(!changerFile.isEmpty()||!validatorFile.isEmpty())msg+="\nFlash: separate module; no firmware bytes included in configuration write.";
   if(!hasPrices&&!clock&&requested==null){if(blocked)blockedWrite.accept(msg);new AlertDialog.Builder(a).setTitle("No supported changes").setMessage(msg).setPositiveButton("OK",null).show();return;}
   msg+="\n\nTarget: "+C2Settings.paymentSerial(viewData())+". Keep the optical adapter on this C2.";if(requested!=null)msg+=" Export the original audit first. The device may clear audit totals.";
@@ -105,7 +106,7 @@ final class PriceEditor {
  boolean requireRead(){if(sessionData!=null)return true;toast("READ C2 first");show(c2);return false;}
  boolean hasPending(){return priceDirty||staged!=null||machineDraft!=null||tubeDraft!=null||autoClock.isChecked()||!manualClock.isEmpty();}
  void captureDraft(){if(sessionData==null)return;leaveDraft.run();ramWriteOutcomeUnknown=writeOutcomeUnknown;ramClock=autoClock.isChecked();ramBank=bankMode;try{ramPriceDraft=priceDirty||staged!=null||direct?json().toString():"";}catch(Exception ignored){}}
- void clockPage(){detailPage("Clock / Date",fields("^(ID5|IC5|EA3)\\*.*","ID5 is the reported clock. EA3 is the interrogation timestamp; not independent clock verification."));label(detail,"Phone: "+java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")),16,GREEN);if(autoClock.getParent()!=null)((ViewGroup)autoClock.getParent()).removeView(autoClock);detail.addView(autoClock);btn(detail,"SAVE SETTINGS",()->show(c2),false);}
+ void clockPage(){detailPage("Clock / Date",fields("^(ID5|IC5|EA3)\\*.*","ID5 is the reported clock. EA3 is the interrogation timestamp; not independent clock verification."));label(detail,"Phone: "+java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")),16,GREEN);if(autoClock.getParent()!=null)((ViewGroup)autoClock.getParent()).removeView(autoClock);detail.addView(autoClock);btn(detail,"SYNC DATE & TIME",()->clockOnlyAction.run(),false);btn(detail,"SAVE SETTINGS",()->show(c2),false);}
  void toast(String s){Toast.makeText(a,s,Toast.LENGTH_LONG).show();}
  int number(EditText v,int max)throws IOException{try{int n=Integer.parseInt(v.getText().toString().trim());if(n<0||n>max)throw new Exception();return n;}catch(Exception ex){throw new IOException("Enter a whole number 0–"+max);}}
  void exportPlan(JSONObject o){exportConfig.accept(o.toString().getBytes(StandardCharsets.UTF_8),".json");}
@@ -115,43 +116,42 @@ final class PriceEditor {
  void persistTubeDraft(String serial)throws IOException{if(!C2Settings.meaningful(serial))throw new IOException("Read C2 serial first");android.content.SharedPreferences.Editor e=a.getSharedPreferences("c2_tube_drafts",0).edit();if(tubeDraft==null)e.remove(serial);else e.putString(serial,tubeDraft.toString());if(!e.commit())throw new IOException("Could not save tube settings");}
  void restoreTubeDraft(String serial){if(!C2Settings.meaningful(serial))return;String raw=a.getSharedPreferences("c2_tube_drafts",0).getString(serial,"");try{if(!raw.isEmpty()){JSONObject saved=new JSONObject(raw);if(serial.equals(saved.optString("serial"))){tubeDraft=saved;draftSerial=serial;}}}catch(Exception ex){toast("Saved tube settings invalid");}}
  void tubePage(){
-  if(!requireRead())return;compactDetail("Tubes A–F");byte[] data=viewData();C2Settings.Tube[] t=C2Settings.tubes(data);
-  label(detail,"Current change",14,WHITE);label(detail,C2Settings.inventory(data),28,GREEN);
-  if(!C2Settings.currency(data).equals("ALL")){label(detail,"Read an ALL C2 first.",15,WHITE);return;}
-  for(C2Settings.Tube x:t)if(x==null){label(detail,"Tube configuration not returned. Open Advanced records.",15,WHITE);return;}
-  int[] current=C2Settings.currentTubeCounts(data);int[] den=new int[6],caps=new int[6];
-  for(int i=0;i<6;i++){den[i]=t[i].denomination;caps[i]=t[i].max;}
-  // Reported MA5 highs are observations, not confirmed programmed limits or physical capacities.
-  JSONArray previous=tubeDraft==null?null:tubeDraft.optJSONArray("tubes");
-  if(previous!=null&&previous.length()==6)for(int i=0;i<6;i++){JSONObject v=previous.optJSONObject(i);if(v!=null){den[i]=v.optInt("denomination",den[i]);caps[i]=v.optInt("requestedMaximum",caps[i]);}}
-  label(detail,"Maximum retained change · requested ALL",14,WHITE);label(detail,"Configured maximum: not returned / unverified\nReported MinMax high total: "+C2Settings.tubeHighTotal(data)+" (observations only)",13,WHITE);
-  EditText target=edit(detail,"Maximum ALL",true);target.setText(""+(tubeDraft==null?C2Settings.total(den,caps):tubeDraft.optLong("target",C2Settings.total(den,caps))));
-  TextView total=label(detail,"",20,GREEN);
-  LinearLayout chart=card(detail,PANEL);LinearLayout chartRow=row(chart);TextView[] values=new TextView[6];TubeGraphic[] graphics=new TubeGraphic[6];
-  for(int i=0;i<6;i++){LinearLayout col=new LinearLayout(a);col.setOrientation(1);col.setGravity(Gravity.CENTER);chartRow.addView(col,new LinearLayout.LayoutParams(0,-2,1));label(col,""+t[i].name,15,WHITE);graphics[i]=new TubeGraphic(a);col.addView(graphics[i],new LinearLayout.LayoutParams(-1,dp(105)));values[i]=label(col,"",12,GREEN);values[i].setGravity(Gravity.CENTER);}
-  label(detail,"Current coins / requested max · choose denomination and maximum",13,WHITE);
-  EditText[] maxs=new EditText[6];Spinner[] denomination=new Spinner[6];
-  for(int i=0;i<6;i++){
-   LinearLayout r=row(detail);cell(r,""+t[i].name,0.45f);denomination[i]=new Spinner(a);
-   ArrayList<String> opts=new ArrayList<>();for(int n:new int[]{5,10,20,50,100})opts.add(""+n);if(!opts.contains(""+den[i]))opts.add(""+den[i]);
-   ArrayAdapter<String> adapter=new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,opts);denomination[i].setAdapter(adapter);denomination[i].setSelection(opts.indexOf(""+den[i]));r.addView(denomination[i],new LinearLayout.LayoutParams(0,dp(48),1.35f));
-   maxs[i]=price(r);maxs[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);maxs[i].setText(""+caps[i]);
-   cell(r,current==null?"—":""+current[i],0.7f);
+   if(!requireRead())return;compactDetail("Tubes A–F");byte[] data=viewData();C2Settings.Tube[] t=C2Settings.tubes(data);
+   label(detail,"Current change",14,WHITE);label(detail,C2Settings.inventory(data),28,GREEN);
+   if(!C2Settings.currency(data).equals("ALL")){label(detail,"Read an ALL C2 first.",15,WHITE);return;}
+   for(C2Settings.Tube x:t)if(x==null){label(detail,"Tube denominations incomplete.",15,WHITE);return;}
+   int[] current=C2Settings.currentTubeCounts(data),den=new int[6];
+   String serial=C2Settings.paymentSerial(data);JSONObject saved=tubeDraft!=null&&serial.equals(tubeDraft.optString("serial"))?tubeDraft:null;
+   JSONArray previous=saved==null?null:saved.optJSONArray("tubes");
+   label(detail,"Maximum retained change · ALL",14,WHITE);EditText target=edit(detail,"Target ALL",true);
+   if(saved!=null&&!saved.isNull("target"))target.setText(saved.optString("target"));
+   TextView total=label(detail,"Requested max: —",20,GREEN);
+   LinearLayout chart=card(detail,PANEL),chartRow=row(chart);TextView[] values=new TextView[6];TubeGraphic[] graphics=new TubeGraphic[6];
+   for(int i=0;i<6;i++){LinearLayout col=new LinearLayout(a);col.setOrientation(1);col.setGravity(Gravity.CENTER);chartRow.addView(col,new LinearLayout.LayoutParams(0,-2,1));label(col,""+t[i].name,15,WHITE);graphics[i]=new TubeGraphic(a);col.addView(graphics[i],new LinearLayout.LayoutParams(-1,dp(105)));values[i]=label(col,"",12,GREEN);values[i].setGravity(Gravity.CENTER);}
+   LinearLayout header=row(detail);cell(header,"Tube",0.6f);cell(header,"Coin",1.3f);cell(header,"Min",1);cell(header,"Max",1);cell(header,"Now",0.7f);
+   EditText[] mins=new EditText[6],maxs=new EditText[6];Spinner[] denomination=new Spinner[6];
+   for(int i=0;i<6;i++){
+    JSONObject old=previous==null?null:previous.optJSONObject(i);den[i]=old==null?t[i].denomination:old.optInt("denomination",t[i].denomination);
+    LinearLayout r=row(detail);cell(r,""+t[i].name,0.6f);denomination[i]=new Spinner(a);
+    ArrayList<String> opts=new ArrayList<>();for(int n:new int[]{5,10,20,50,100})opts.add(""+n);if(!opts.contains(""+den[i]))opts.add(""+den[i]);
+    denomination[i].setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,opts));denomination[i].setSelection(opts.indexOf(""+den[i]));r.addView(denomination[i],new LinearLayout.LayoutParams(0,dp(48),1.3f));
+    mins[i]=price(r);maxs[i]=price(r);mins[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);maxs[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+    if(old!=null){if(!old.isNull("requestedMinimum"))mins[i].setText(old.optString("requestedMinimum"));if(!old.isNull("requestedMaximum"))maxs[i].setText(old.optString("requestedMaximum"));}
+    cell(r,current==null?"—":""+current[i],0.7f);
+   }
+   Spinner acceptance=new Spinner(a);acceptance.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"100 ALL · unchanged / unknown","100 ALL · enable","100 ALL · disable"}));detail.addView(acceptance);
+   if(saved!=null)acceptance.setSelection(Math.max(0,Math.min(2,saved.optInt("acceptanceChoice",0))));
+   TextView note=label(detail,"",13,WHITE);
+   Runnable refresh=()->{try{int[] mx=new int[6];boolean complete=true;for(int i=0;i<6;i++){den[i]=Integer.parseInt(denomination[i].getSelectedItem().toString());int lo=optionalTubeNumber(mins[i],1000),hi=optionalTubeNumber(maxs[i],1000);if(lo>=0&&hi>=0&&lo>hi)throw new IOException("Tube "+t[i].name+": min exceeds max");if(hi<0)complete=false;mx[i]=Math.max(0,hi);int n=current==null?-1:current[i];graphics[i].setValues(n,hi<0?0:hi);values[i].setText(den[i]+" ALL"+(den[i]!=t[i].denomination?"*":"")+"\n"+(n<0?"—":n)+"/"+(hi<0?"—":hi));}long sum=C2Settings.total(den,mx);total.setText(complete?"Requested max: "+sum+" ALL":"Requested max: —");int goal=optionalTubeNumber(target,100000);note.setText(complete&&goal>=0?"Difference to target: "+(goal-sum)+" ALL":"Enter actual cassette limits to calculate.");}catch(Exception ex){note.setText(ex.getMessage());}};
+   for(EditText x:mins)x.addTextChangedListener(watch(refresh));for(EditText x:maxs)x.addTextChangedListener(watch(refresh));target.addTextChangedListener(watch(refresh));for(Spinner s:denomination)s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){refresh.run();}public void onNothingSelected(AdapterView<?> p){}});refresh.run();
+   btn(detail,"CALCULATE MAXIMUM",()->{try{int[] caps=new int[6],low=new int[6],remaining=new int[6];for(int i=0;i<6;i++){den[i]=Integer.parseInt(denomination[i].getSelectedItem().toString());caps[i]=number(maxs[i],1000);low[i]=Math.max(0,optionalTubeNumber(mins[i],1000));if(low[i]>caps[i])throw new IOException("Tube "+t[i].name+": min exceeds max");remaining[i]=caps[i]-low[i];}int goal=number(target,100000);long base=C2Settings.total(den,low);if(base>goal)throw new IOException("Minimum tube counts exceed target");int[] n=C2Settings.allocate((int)(goal-base),den,remaining);for(int i=0;i<6;i++)maxs[i].setText(""+(n[i]+low[i]));refresh.run();}catch(Exception ex){toast(ex.getMessage());}},false);
+   java.util.function.Supplier<Boolean> save=()->{try{JSONArray arr=new JSONArray();boolean complete=true,changed=acceptance.getSelectedItemPosition()!=0;int[] mx=new int[6];for(int i=0;i<6;i++){int lo=optionalTubeNumber(mins[i],1000),hi=optionalTubeNumber(maxs[i],1000);if(lo>=0&&hi>=0&&lo>hi)throw new IOException("Tube "+t[i].name+": min exceeds max");if(hi<0)complete=false;mx[i]=Math.max(0,hi);den[i]=Integer.parseInt(denomination[i].getSelectedItem().toString());changed|=lo>=0||hi>=0||den[i]!=t[i].denomination;arr.put(new JSONObject().put("tube",""+t[i].name).put("denomination",den[i]).put("requestedMinimum",lo<0?JSONObject.NULL:lo).put("requestedMaximum",hi<0?JSONObject.NULL:hi).put("observedRecord",t[i].record));}int goal=optionalTubeNumber(target,100000);changed|=goal>=0;tubeDraft=changed?new JSONObject().put("format","H8-C2-tube-plan-v3").put("deviceWrite",false).put("serial",serial).put("currency","ALL").put("target",goal<0?JSONObject.NULL:goal).put("calculated",complete?C2Settings.total(den,mx):JSONObject.NULL).put("acceptanceChoice",acceptance.getSelectedItemPosition()).put("tubes",arr):null;draftSerial=serial;persistTubeDraft(serial);return true;}catch(Exception ex){toast(ex.getMessage());return false;}};
+   leaveDraft=()->save.get();btn(detail,"SAVE & BACK",()->{if(save.get()){leaveDraft=()->{};openReadResults();}},false);
+   btn(detail,"DISCARD TUBE CHANGES",()->{leaveDraft=()->{};tubeDraft=null;try{persistTubeDraft(serial);tubePage();}catch(IOException ex){toast(ex.getMessage());}},false);
+   label(detail,"Tube plan saved locally; device programming unavailable.",12,WHITE);
+   btn(detail,"ADVANCED RECORDS",()->detailPage("Tube diagnostics",fields("^(CA11|CA15|CA17|MA5)\\*.*","Original records")),false);
   }
-  Spinner acceptance=new Spinner(a);acceptance.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"100 ALL · unchanged / unknown","100 ALL · enable","100 ALL · disable"}));detail.addView(acceptance);
-  if(tubeDraft!=null)acceptance.setSelection(Math.max(0,Math.min(2,tubeDraft.optInt("acceptanceChoice",0))));
-  TextView note=label(detail,"",13,WHITE);
-  Runnable refresh=()->{try{
-   int[] mx=new int[6];for(int i=0;i<6;i++){den[i]=Integer.parseInt(denomination[i].getSelectedItem().toString());mx[i]=number(maxs[i],1000);int count=current==null?-1:current[i];graphics[i].setValues(count,mx[i]);values[i].setText(den[i]+" ALL"+(den[i]!=t[i].denomination?"*":"")+"\n"+(count<0?"—":count)+"/"+mx[i]);}
-   long sum=C2Settings.total(den,mx);total.setText("Requested max: "+sum+" ALL");long goal=number(target,100000);note.setText("Difference to target: "+(goal-sum)+" ALL\n* Proposed denomination; live count still belongs to the original coin. Enter known cassette capacities before calculating.");
-  }catch(Exception ex){note.setText("Enter whole numbers 0–1000 per tube.");}};
-  for(EditText x:maxs)x.addTextChangedListener(watch(refresh));target.addTextChangedListener(watch(refresh));for(Spinner s:denomination)s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){refresh.run();}public void onNothingSelected(AdapterView<?> p){}});refresh.run();
-  btn(detail,"CALCULATE MAXIMUM",()->{try{int[] limits=new int[6];for(int i=0;i<6;i++){den[i]=Integer.parseInt(denomination[i].getSelectedItem().toString());limits[i]=number(maxs[i],1000);}int[] n=C2Settings.allocate(number(target,100000),den,limits);for(int i=0;i<6;i++)maxs[i].setText(""+n[i]);refresh.run();}catch(Exception ex){toast(ex.getMessage());}},false);
-  java.util.function.Supplier<Boolean> save=()->{try{JSONArray arr=new JSONArray();int[] mx=new int[6];for(int i=0;i<6;i++){mx[i]=number(maxs[i],1000);den[i]=Integer.parseInt(denomination[i].getSelectedItem().toString());arr.put(new JSONObject().put("tube",""+t[i].name).put("denomination",den[i]).put("requestedMaximum",mx[i]).put("observedRecord",t[i].record));}boolean changed=acceptance.getSelectedItemPosition()!=0||number(target,100000)!=C2Settings.tubeHighTotalRaw(data);for(int i=0;i<6;i++)changed|=den[i]!=t[i].denomination||mx[i]!=t[i].max;if(!changed){tubeDraft=null;persistTubeDraft(C2Settings.paymentSerial(data));return true;}tubeDraft=new JSONObject().put("format","H8-C2-tube-plan-v2").put("deviceWrite",false).put("serial",C2Settings.paymentSerial(data)).put("currency","ALL").put("target",number(target,100000)).put("calculated",C2Settings.total(den,mx)).put("acceptanceChoice",acceptance.getSelectedItemPosition()).put("tubes",arr);draftSerial=C2Settings.paymentSerial(data);persistTubeDraft(draftSerial);toast("Tube changes saved");return true;}catch(Exception ex){toast(ex.getMessage());return false;}};
-  final String initialTarget=target.getText().toString();final int[] initialDen=den.clone(),initialCaps=caps.clone();final int initialChoice=acceptance.getSelectedItemPosition();leaveDraft=()->{boolean changed=!initialTarget.equals(target.getText().toString())||initialChoice!=acceptance.getSelectedItemPosition();for(int i=0;i<6;i++)changed|=!String.valueOf(initialDen[i]).equals(denomination[i].getSelectedItem().toString())||!String.valueOf(initialCaps[i]).equals(maxs[i].getText().toString());if(changed)save.get();};btn(detail,"SAVE & BACK",()->{if(save.get()){leaveDraft=()->{};openReadResults();}},false);
-  btn(detail,"DISCARD TUBE CHANGES",()->{leaveDraft=()->{};tubeDraft=null;try{persistTubeDraft(C2Settings.paymentSerial(data));tubePage();}catch(IOException ex){toast(ex.getMessage());}},false);
-  btn(detail,"ADVANCED RECORDS",()->detailPage("Tube diagnostics",fields("^(CA15|CA17|MA5)\\*.*","MA5 MinMax values are not confirmed filling limits.")),false);
- }
+  int optionalTubeNumber(EditText v,int max)throws IOException{return v.getText().toString().trim().isEmpty()?-1:number(v,max);}
  static final class TubeGraphic extends View{
   final android.graphics.Paint p=new android.graphics.Paint(3);int current=-1,maximum=0;
   TubeGraphic(Context c){super(c);}void setValues(int n,int m){current=n;maximum=m;invalidate();}
@@ -264,7 +264,7 @@ final class PriceEditor {
  void btn(LinearLayout p,String text,Runnable run,boolean half){Button b=new Button(a);b.setText(text);b.setAllCaps(false);b.setTextColor(WHITE);GradientDrawable d=new GradientDrawable();d.setColor(PANEL);d.setCornerRadius(dp(10));b.setBackground(d);b.setOnClickListener(v->run.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(half?0:-1,dp(50),half?1:0);lp.setMargins(dp(2),dp(4),dp(2),dp(4));p.addView(b,lp);}
  TextWatcher watch(Runnable r){return new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int f){}public void onTextChanged(CharSequence s,int st,int b,int c){r.run();}public void afterTextChanged(Editable e){}};}
  void load(List<PricePlan.Row> rs,String n){if(bankMode==0||!n.isEmpty()){boolean anyKey=false;for(PricePlan.Row r:rs)if(r.keyPrice!=null)anyKey=true;setBankMode(anyKey?2:1);}selected=true;sections.setVisibility(View.VISIBLE);editorPanel.setVisibility(View.VISIBLE);updating=true;boolean equal=true;for(int i=0;i<100;i++){cash[i].setText("");key[i].setText("");}for(PricePlan.Row r:rs){cash[r.cash-1].setText(PricePlan.value(r.price));key[r.cash-1].setText(PricePlan.value(r.keyPrice));if(!PricePlan.value(r.price).equals(PricePlan.value(r.keyPrice)))equal=false;}sync.setChecked(equal);for(EditText e:key)e.setEnabled(!equal);name.setText(n);search.setText("");updating=false;status.setText(rs.size()+" çifte të ngarkuara");priceDirty=!n.isEmpty();}
- JSONObject json()throws Exception{JSONArray arr=new JSONArray();for(int i=0;i<100;i++){String c=cash[i].getText().toString().trim(),k=bankMode==1?"":key[i].getText().toString().trim();if(c.isEmpty()&&k.isEmpty())continue;JSONObject o=new JSONObject();o.put("button",i+1);o.put("chiaveButton",i+101);o.put("price",c.isEmpty()?JSONObject.NULL:c);o.put("chiavePrice",k.isEmpty()?JSONObject.NULL:k);o.put("status","READY");arr.put(o);}JSONObject o=new JSONObject().put("format","H8-price-plan-v1").put("lines",arr);PricePlan.parse(o.toString());return o;}
+ JSONObject json()throws Exception{JSONArray arr=new JSONArray();for(int i=0;i<100;i++){String c=cash[i].getText().toString().trim(),k=bankMode==1&&!flatPriceRange()?"":key[i].getText().toString().trim();if(c.isEmpty()&&k.isEmpty())continue;JSONObject o=new JSONObject();o.put("button",i+1);o.put("chiaveButton",i+101);o.put("price",c.isEmpty()?JSONObject.NULL:c);o.put("chiavePrice",k.isEmpty()?JSONObject.NULL:k);o.put("status","READY");arr.put(o);}JSONObject o=new JSONObject().put("format","H8-price-plan-v1").put("lines",arr);PricePlan.parse(o.toString());return o;}
  void saveForWrite()throws Exception{
     String n="Price_"+new java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.ROOT).format(new Date())+".json";
     android.util.AtomicFile af=new android.util.AtomicFile(new File(dir,n));byte[] bytes=json().toString(2).getBytes(StandardCharsets.UTF_8);
