@@ -30,8 +30,8 @@ public class C2SettingsTest {
  @org.junit.Test public void clockFormatsAndReadback()throws Exception{
    java.time.LocalDateTime dt=java.time.LocalDateTime.of(2026,12,14,11,22,8);
    byte[] p=PriceConfiguration.buildDirect(java.util.Collections.emptyList());
-   org.junit.Assert.assertTrue(Eva.text(PriceConfiguration.withClock(p,dt,false)).contains("IC5*261214*112208"));
-   org.junit.Assert.assertTrue(Eva.text(PriceConfiguration.withClock(p,dt,true)).contains("IC5*20261214*112208"));
+   org.junit.Assert.assertTrue(Eva.text(PriceConfiguration.withClock(p,dt,false)).contains("IC5*261214*1122*08"));
+   org.junit.Assert.assertTrue(Eva.text(PriceConfiguration.withClock(p,dt,true)).contains("IC5*261214*1122*08"));
    byte[] a="EA3*0*090123*1619\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
    org.junit.Assert.assertEquals(java.time.LocalDateTime.of(2009,1,23,16,19),C2Settings.reportedDateTime(a,false));
    org.junit.Assert.assertNull(C2Settings.reportedDateTime(a,true));

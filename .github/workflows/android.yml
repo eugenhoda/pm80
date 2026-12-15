@@ -35,4 +35,4 @@ jobs:
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/H8-IrDA-Service.apk --target "$GITHUB_SHA" --title "H8 IrDA Service v0.9" --notes "Test APK" --prerelease
+        run: gh release create "test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/H8-IrDA-Service.apk --target "$GITHUB_SHA" --title "H8 IrDA Service v0.42" --notes "IrDA release: restored v0.34 clock format, automatic synchronization and persistent tube drafts. Tube programming and physical bank activation remain unverified." --prerelease

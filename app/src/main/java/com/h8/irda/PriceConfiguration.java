@@ -95,7 +95,7 @@ final class PriceConfiguration {
     String text=new String(payload,StandardCharsets.US_ASCII);
     int st=text.indexOf("ST*001*0001\r\n"),end=text.indexOf("G85*",st);
     if(st<0||end<0)throw new IOException("Invalid configuration envelope");
-    String clock="IC5*"+time.format(java.time.format.DateTimeFormatter.ofPattern(fullYear?"uuuuMMdd*HHmmss":"yyMMdd*HHmmss",Locale.ROOT))+"\r\n";
+    String clock="IC5*"+time.format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd*HHmm*ss",Locale.ROOT))+"\r\n";
     String body=text.substring(st,end)+clock;
     int count=body.split("\r\n").length;
     byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
