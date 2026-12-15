@@ -176,8 +176,8 @@ public class MainActivity extends Activity {
             log("READ C2 · List 2 (non-resetting)");
             Ddcmp primary=new Ddcmp(link,1,this::log);
             byte[] data;
-            if(auto){try{data=primary.readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);primary=new Ddcmp(link,1,this::log);data=primary.readAudit();}}
-            else data=primary.readAudit();
+            if(auto){try{data=primary.readConfigAudit(true);}catch(Ddcmp.NoStackException ex){link.rate(2400);primary=new Ddcmp(link,1,this::log);data=primary.readConfigAudit(false);}}
+            else data=primary.readConfigAudit(false);
             resultData=data;op.put("list2.eva",data);configWho=primary.readWhoSerial();configReadAdapter=d.getDeviceId();PriceRead parsed=PriceRead.parse(data,false);boolean hasPrices=false,validPrices=false;
             try{parsed.rows();hasPrices=true;}catch(Exception ex){log("List 2 price table: "+ex.getMessage());}
             if(hasPrices)try{PriceConfiguration.serial(data);validPrices=true;}catch(Exception ex){log("Write identity unavailable: "+ex.getMessage());}

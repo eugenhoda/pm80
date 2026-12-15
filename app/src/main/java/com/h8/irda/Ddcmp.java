@@ -28,8 +28,17 @@ public final class Ddcmp {
     private static long now(){return System.nanoTime()/1000000;}
     private void send(byte[] b) throws IOException { if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Cancelled"); link.write(b);log.accept("TX "+hex(b,64)); }
     static class Frame { final byte[] head,body; Frame(byte[] h,byte[] b){head=h;body=b;} boolean control(){return u(head[0])==5;} int seq(){return u(head[4]);} int ack(){return u(head[3]);} boolean last(){return (u(head[2])&128)!=0;} }
+    private static final int MAX_CRC_RETRIES=8;
+    static final class ReceiveIntegrityException extends IOException {
+        ReceiveIntegrityException(String message){super(message);}
+    }
+    private void requestRetransmission()throws IOException{
+        // RX-to-TX turnaround must be identical to the normal ACK path.
+        turn();send(crcAppend(bytes(5,2,0x41,rx,0,addr)));
+    }
     private Frame receive(int millis) throws IOException {
-        long end=now()+millis; byte[] buf=new byte[4096];
+        long end=now()+millis, hardEnd=end+MAX_CRC_RETRIES*8000L;
+        long lastByte=now();int crcRetries=0;byte[] buf=new byte[4096];
         while(now()<end){
             if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Cancelled");
             while(pending.length>=8){
@@ -38,11 +47,25 @@ public final class Ddcmp {
                 if(pending.length<total)break;
                 byte[] f=Arrays.copyOf(pending,total); pending=Arrays.copyOfRange(pending,total,pending.length);
                 if(u(f[5])!=addr){log.accept("Ignored other station");continue;}
-                if(k!=5&&!valid(f,8,n)){log.accept("Bad data CRC");send(crcAppend(bytes(5,2,0x41,rx,0,addr)));continue;}
+                if(k!=5&&!valid(f,8,n)){
+                    if(++crcRetries>MAX_CRC_RETRIES)throw new ReceiveIntegrityException("CRC retransmission limit reached at sequence "+u(f[4]));
+                    log.accept("Bad data CRC · retransmission "+crcRetries+"/"+MAX_CRC_RETRIES+" · sequence "+u(f[4]));
+                    requestRetransmission();lastByte=now();end=Math.min(hardEnd,Math.max(end,lastByte+8000));
+                    continue;
+                }
                 if(k==5)log.accept("RX CONTROL: "+hex(f,8)+" type="+u(f[1])+" response="+u(f[3]));return new Frame(Arrays.copyOf(f,8),k==5?new byte[0]:Arrays.copyOfRange(f,8,8+n));
             }
-            int count=link.read(buf,(int)Math.max(1,Math.min(150,end-now()))); if(count>0){rxLogBytes+=count;long stamp=now();if(stamp-lastRxLog>=250){log.accept("RX "+rxLogBytes+" bytes (batch): "+hex(Arrays.copyOf(buf,Math.min(count,48)),48));rxLogBytes=0;lastRxLog=stamp;}int oldLength=pending.length;pending=Arrays.copyOf(pending,oldLength+count);System.arraycopy(buf,0,pending,oldLength,count);if(pending.length>32768)throw new IOException("Frame buffer overflow");}
+            // A valid header followed by a stalled payload cannot be accepted or left
+            // in front of the next complete retransmission.
+            if(pending.length>=8&&u(pending[0])==0x81&&valid(pending,0,6)&&u(pending[5])==addr
+                    &&now()-lastByte>=1200){
+                if(++crcRetries>MAX_CRC_RETRIES)throw new ReceiveIntegrityException("Incomplete frame retransmission limit reached");
+                log.accept("Incomplete data frame · retransmission "+crcRetries+"/"+MAX_CRC_RETRIES);
+                pending=new byte[0];requestRetransmission();lastByte=now();end=Math.min(hardEnd,Math.max(end,lastByte+8000));
+            }
+            int count=link.read(buf,(int)Math.max(1,Math.min(150,end-now()))); if(count>0){lastByte=now();rxLogBytes+=count;long stamp=now();if(stamp-lastRxLog>=250){log.accept("RX "+rxLogBytes+" bytes (batch): "+hex(Arrays.copyOf(buf,Math.min(count,48)),48));rxLogBytes=0;lastRxLog=stamp;}int oldLength=pending.length;pending=Arrays.copyOf(pending,oldLength+count);System.arraycopy(buf,0,pending,oldLength,count);if(pending.length>32768)throw new IOException("Frame buffer overflow");}
         }
+        if(crcRetries>0)throw new ReceiveIntegrityException("No valid frame after "+crcRetries+" retransmissions");
         return null;
     }
     private void turn() throws IOException {try{Thread.sleep(40);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}}
@@ -77,6 +100,18 @@ public final class Ddcmp {
         int chosen=slave>=2&&slave<=8&&echo>=2&&echo<=8?Math.min(maxCode,Math.min(slave,echo)):2;
         if(chosen>2){turn();link.rate(RATES[chosen]);pending=new byte[0];turn();stack(0,3);}
         log.accept("Negotiated baud: "+RATES[chosen]);
+    }
+    public byte[] readConfigAudit(boolean dynamic)throws IOException{
+        try{
+            if(dynamic)return readDynamic(5);
+            return readAudit();
+        }catch(ReceiveIntegrityException ex){
+            log.accept("Configuration read interrupted by CRC errors · restarting read-only List 2 once");
+            try{Thread.sleep(2500);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
+            pending=new byte[0];rx=tx=0;readWhoSerial="";
+            if(dynamic)return readDynamic(5);
+            return readAudit();
+        }
     }
     public byte[] readDynamic(int maxCode)throws IOException{
         if(maxCode<2||maxCode>8)throw new IOException("Invalid maximum baud");

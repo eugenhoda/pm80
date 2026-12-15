@@ -100,4 +100,35 @@ public class ProtocolTest {
         assertTrue(s.contains("SE*6*0001"));
         assertFalse(PriceConfiguration.clockNear("EA3*0*090123*1717\r\n".getBytes(StandardCharsets.US_ASCII),time));
     }
+
+    @Test public void crcRetriesPreserveOriginalSequenceAndRecover()throws Exception{
+        class RetryLink implements Ddcmp.Link{
+            final Deque<Byte> queue=new ArrayDeque<>();byte[] good;int nacks;long lastRead;
+            void add(byte[] b){for(byte v:b)queue.add(v);}
+            void corrupt(){byte[] b=good.clone();b[12]^=0x20;add(b);}
+            public void write(byte[] b)throws IOException{
+                if(Ddcmp.u(b[0])==5){
+                    int cmd=Ddcmp.u(b[1]);
+                    if(cmd==6)add(Ddcmp.control(7,0,1));
+                    if(cmd==2){
+                        assertEquals(2,Ddcmp.u(b[3]));
+                        assertTrue("NACK must allow optical turnaround",(System.nanoTime()-lastRead)/1000000>=30);
+                        nacks++;if(nacks<6)corrupt();else add(good);
+                    }
+                    return;
+                }
+                int cmd=Ddcmp.u(b[9]),tx=Ddcmp.u(b[4]);
+                if(cmd==0xe0)add(Ddcmp.frame(Ddcmp.bytes(0x88,0xe0,1),tx,1,1,false));
+                else if(cmd==0xe2){
+                    add(Ddcmp.frame(Ddcmp.bytes(0x88,0xe2,1,2,1,0,0,SAMPLE.length>>>8,SAMPLE.length&255),tx,2,1,false));
+                    good=Ddcmp.frame(Ddcmp.concat(Ddcmp.bytes(0x99,0),SAMPLE),tx,3,1,false);corrupt();
+                }else if(cmd==0xff)add(Ddcmp.control(1,tx,1));
+                else throw new IOException("Unexpected command");
+            }
+            public int read(byte[] b,int timeout){int n=Math.min(7,queue.size());for(int i=0;i<n;i++)b[i]=queue.remove();if(n>0)lastRead=System.nanoTime();return n;}
+        }
+        RetryLink link=new RetryLink();
+        assertArrayEquals(SAMPLE,new Ddcmp(link,1,x->{}).readAudit());
+        assertEquals(6,link.nacks);
+    }
 }
