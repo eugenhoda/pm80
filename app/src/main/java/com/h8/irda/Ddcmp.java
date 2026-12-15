@@ -157,21 +157,26 @@ public final class Ddcmp {
     }
     public byte[] syncClockAndVerify(boolean dynamic,String expectedSerial,java.time.LocalDateTime time)throws IOException{
         if(dynamic){try{connectDynamic(5);}catch(NoStackException ex){link.rate(2400);pending=new byte[0];rx=tx=0;stack(0,10);}}else stack(0,10);
-        Frame id=command(who(),0xe0);byte[] program=clockProgramBody(id.body,time);
+        Frame id=command(who(),0xe0);rememberWho(id);time=java.time.LocalDateTime.now();byte[] program=clockProgramBody(id.body,time);
         String serial=new String(id.body,7,8,java.nio.charset.StandardCharsets.US_ASCII);
         if(expectedSerial!=null&&!serial.replaceFirst("^0+(?!$)","").equals(expectedSerial.replaceFirst("^0+(?!$)","")))throw new IOException("Clock: different device");
         log.accept("Clock E1 · existing machine serial "+serial+" · "+time);
         Frame result;
-        try{result=command(program,0xe1,4000);}
+        try{result=command(program,0xe1,15000);}
         catch(InterruptedIOException ex){throw ex;}
         catch(IOException ex){try{finishWrite();}catch(IOException ignored){}throw ex;}
         if(result.body.length<15||!Arrays.equals(Arrays.copyOfRange(result.body,3,15),Arrays.copyOfRange(id.body,3,15))){
             try{finishWrite();}catch(IOException ignored){}
             throw new IOException("Clock E1 response did not confirm unchanged access codes and serial");
         }
+        log.accept("E1 accepted · unchanged access codes and serial");
         finishWrite();
-        if(dynamic){try{link.rate(2400);Thread.sleep(2500);return new Ddcmp(link,addr,log).readDynamic(5);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}catch(NoStackException ex){link.rate(2400);}}
-        return new Ddcmp(link,addr,log).readAudit();
+        try{Thread.sleep(2500);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
+        Ddcmp reader=new Ddcmp(link,addr,log);byte[] after;
+        if(dynamic){link.rate(2400);try{after=reader.readDynamic(5);}catch(NoStackException ex){link.rate(2400);reader=new Ddcmp(link,addr,log);after=reader.readAudit();}}
+        else after=reader.readAudit();
+        if(!serial.equals(reader.readWhoSerial()))throw new IOException("Clock readback identity differs");
+        return after;
     }
     private void finishWrite()throws IOException{tx=(tx+1)&255;turn();send(frame(bytes(0x77,0xFF),rx,tx,addr,false));requireAck();}
     private void requireAck()throws IOException{
