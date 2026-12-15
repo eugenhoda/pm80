@@ -27,6 +27,10 @@ public class C2SettingsTest {
   assertEquals(9990,C2Settings.total(d,n));for(int i=0;i<6;i++)assertTrue(n[i]>=0&&n[i]<=c[i]);
  }
 
+ @Test public void firmware482ReversedTubeFields(){
+  byte[] a=("ID4*0*1008\r\nCA15*0*1*0*0*0*0*0*0\r\nMA5*2*MinMax A*50*255*0\r\nMA5*3*MinMax B*20*255*0\r\nMA5*4*MinMax C*20*255*0\r\nMA5*5*MinMax D*10*255*0\r\nMA5*6*MinMax E*10*255*0\r\nMA5*7*MinMax F*20*255*0\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+  assertEquals(6,C2Settings.tubeCount(a));assertArrayEquals(new int[6],C2Settings.currentTubeCounts(a));assertEquals(-1L,C2Settings.tubeHighTotalRaw(a));assertFalse(C2Settings.tubes(a)[0].orderedRange());
+ }
  @org.junit.Test public void clockFormatsAndReadback()throws Exception{
    java.time.LocalDateTime dt=java.time.LocalDateTime.of(2026,12,14,11,22,8);
    byte[] p=PriceConfiguration.buildDirect(java.util.Collections.emptyList());
