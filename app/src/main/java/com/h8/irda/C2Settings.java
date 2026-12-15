@@ -4,6 +4,7 @@ import java.io.*;
 final class C2Settings {
  static final class Tube {
   final char name; final int denomination,min,max; final String record;
+  boolean orderedRange(){return min<=max&&min!=255&&max!=255;}
   Tube(char n,int d,int lo,int hi,String r){name=n;denomination=d;min=lo;max=hi;record=r;}
  }
  static String[] find(byte[] data,String... ids){if(data!=null)for(String line:Eva.text(data).split("\\r\\n|\\r|\\n")){String[] r=line.split("\\*",-1);for(String id:ids)if(r[0].equals(id))return r;}return new String[0];}
@@ -11,7 +12,7 @@ final class C2Settings {
  static String currency(byte[] data){String code=get(find(data,"ID4","IC4"),2);return code.equals("1008")||code.equals("008")?"ALL":code.equals("1978")||code.equals("978")?"EUR":"Unknown ("+code+")";}
  static Tube[] tubes(byte[] data){Tube[] out=new Tube[6];if(data==null)return out;
   for(String line:Eva.text(data).split("\\r\\n|\\r|\\n")){String[] r=line.split("\\*",-1);if(r.length<6||!r[0].equals("MA5")||!r[2].matches("MinMax [A-F]"))continue;
-   try{char ch=r[2].charAt(7);int d=Integer.parseInt(r[3]),lo=Integer.parseInt(r[4]),hi=Integer.parseInt(r[5]);if(d>0&&d<=10000&&lo>=0&&hi>=lo&&hi<=1000)out[ch-'A']=new Tube(ch,d,lo,hi,line);}catch(RuntimeException ignored){}
+   try{char ch=r[2].charAt(7);int d=Integer.parseInt(r[3]),lo=Integer.parseInt(r[4]),hi=Integer.parseInt(r[5]);if(d>0&&d<=10000&&lo>=0&&lo<=1000&&hi>=0&&hi<=1000)out[ch-'A']=new Tube(ch,d,lo,hi,line);}catch(RuntimeException ignored){}
   }return out;
  }
  static String display(String value){return value.isEmpty()?"Not reported":value;}
@@ -58,13 +59,9 @@ final class C2Settings {
  static String machineNumber(byte[] data){return display(get(find(data,"ID1","IC1"),6));}
  static String model(byte[] data){String s=get(find(data,"CA1"),2).trim();return s.isEmpty()?display(get(find(data,"ID1","IC1"),2)):s.replaceAll("\\s+"," ");}
  static String changerRevision(byte[] data){return display(get(find(data,"CA1"),3));}
- static String tubeSummary(byte[] data){Tube[] tt=tubes(data);StringBuilder b=new StringBuilder();long min=0,max=0;int n=0;
-  for(Tube x:tt)if(x!=null){n++;min+=(long)x.denomination*x.min;max+=(long)x.denomination*x.max;b.append("Tube ").append(x.name).append(" · ").append(amount(data,""+x.denomination)).append(" · Min ").append(x.min).append(" / Max ").append(x.max).append('\n');}
-  if(n==0)return "MA5 tube configuration not returned by this device.";
-  return b+"Reported min/max value ("+n+"/6 tubes): "+amount(data,""+min)+" / "+amount(data,""+max)+"\nThese fields are not live coin counts.";
- }
- static long tubeHighTotalRaw(byte[] data){Tube[] ts=tubes(data);long total=0;for(Tube t:ts){if(t==null)return -1;total+=(long)t.denomination*t.max;}return total;}
- static String tubeHighTotal(byte[] data){long total=tubeHighTotalRaw(data);return total<0?"Not reported":amount(data,""+total);}
+ static String tubeSummary(byte[] data){StringBuilder b=new StringBuilder();int n=0;for(Tube t:tubes(data))if(t!=null){n++;b.append("Tube ").append(t.name).append(" · ").append(amount(data,""+t.denomination)).append(" · MA5 ").append(t.min).append(" / ").append(t.max).append('\n');}return n==0?"MA5 tube data not reported":b+"Reported tubes: "+n+"/6";}
+ static long tubeHighTotalRaw(byte[] data){long total=0;for(Tube t:tubes(data)){if(t==null||!t.orderedRange())return -1;total+=(long)t.denomination*t.max;}return total;}
+ static String tubeHighTotal(byte[] data){long n=tubeHighTotalRaw(data);return n<0?"Not reported":amount(data,""+n);}
  static java.time.LocalDateTime reportedDateTime(byte[] data,boolean system){
   String[] r=system?find(data,"ID5","IC5"):find(data,"EA3");int i=system?1:2;String d=get(r,i),v=get(r,i+1);
   try{if(d.matches("[0-9]{6}"))d="20"+d;if(!d.matches("[0-9]{8}"))return null;
