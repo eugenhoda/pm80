@@ -187,7 +187,7 @@ public class MainActivity extends Activity {
             String currentSerial=C2Settings.get(C2Settings.find(priceEditor.viewData(),"ID1","IC1"),1);
             if(asset!=null){if(priceEditor.sessionData==null||currentSerial.isEmpty())throw new IOException("Read current machine ID first");if(configReadAdapter!=ds.get(0).getDeviceId())throw new IOException("Read the target C2 with this adapter first");}
             if(!changes.isEmpty())priceEditor.saveForWrite();
-            pendingClock=priceEditor.manualClock.isEmpty()?null:java.time.LocalDateTime.parse(priceEditor.manualClock,java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss"));pendingAsset=asset;assetSerial=currentSerial;expectedWho=priceEditor.sessionData!=null&&configReadAdapter==ds.get(0).getDeviceId()&&C2Settings.meaningful(configWho)?configWho:null;
+            pendingClock=null;pendingAsset=asset;assetSerial=currentSerial;expectedWho=priceEditor.sessionData!=null&&configReadAdapter==ds.get(0).getDeviceId()&&C2Settings.meaningful(configWho)?configWho:null;
             syncClock=clock;clockOnly=changes.isEmpty()&&asset==null;deviceInfoRead=false;programming=changes;directProgramming=direct;readingPrices=false;request(ds.get(0));
         }catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
     }
@@ -202,7 +202,7 @@ public class MainActivity extends Activity {
             if(ds.size()!=1)throw new IOException("Connect one USB IrDA");
             if(!direct&&ds.get(0).getDeviceId()!=priceDeviceId)throw new IOException("Adapter changed; read configuration again");
             priceEditor.saveForWrite();
-            syncClock=priceEditor.autoClock.isChecked();clockOnly=changes.isEmpty();deviceInfoRead=false;programming=changes;directProgramming=direct;readingPrices=false;request(ds.get(0));
+            syncClock=true;clockOnly=changes.isEmpty();deviceInfoRead=false;programming=changes;directProgramming=direct;readingPrices=false;request(ds.get(0));
         }catch(Exception ex){priceEditor.status.setText(ex.getMessage());}
     }
     private void choose(){if(busy)return;readingPrices=false;programming=null;if(audit!=null&&currentEntry==null){new AlertDialog.Builder(this).setTitle("Audit i paruajtur").setMessage("Ruaj auditin aktual para leximit tjetër.").setPositiveButton("OK",null).show();return;}List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());if(ds.isEmpty()){setStatus("No USB device. Connect the OTG adapter.",false);return;}
@@ -264,7 +264,7 @@ public class MainActivity extends Activity {
             priceConfiguration=null;
             byte[] payload=direct?PriceConfiguration.buildDirect(rows):PriceConfiguration.buildBanks(rows,baseline);if(requestedAsset!=null)payload=PriceConfiguration.withAsset(payload,originalAssetSerial,requestedAsset);
             final java.time.LocalDateTime clockSent=pendingClock!=null?pendingClock:java.time.LocalDateTime.now();
-            if(clock){payload=PriceConfiguration.withClock(payload,clockSent,PriceEditor.fullYearClock);log("IC5 · phone local time "+clockSent);}
+            if(clock){payload=PriceConfiguration.withClock(payload,clockSent);log("IC5 · phone local time "+clockSent);}
             if(!rows.isEmpty())log("Preparing prices · "+rows.size()+" changed rows");if(requestedAsset!=null)log("Preparing audit machine number · "+requestedAsset);if(clock)log("Preparing audit clock · "+clockSent);if(PriceEditor.tubeDraft!=null){op.put("blocked_tubes.json",PriceEditor.tubeDraft.toString().getBytes(StandardCharsets.UTF_8));log("Tubes: BLOCKED — writable fields not identified");}op.put("requested.eva",payload);log("WRITE · "+rows.size()+" changed selections · "+payload.length+" bytes"+(requestedAsset==null?"":" · IC106 "+requestedAsset));log(Eva.text(payload));
             log("Preparing target identity check");if(beforeSnapshot==null||!C2Settings.meaningful(C2Settings.get(C2Settings.find(beforeSnapshot,"CA1"),1)))throw new IOException("C2 serial not available; READ C2 before writing");Ddcmp targetReader=new Ddcmp(link,1,this::log);byte[] target;if(auto){try{target=targetReader.readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);target=new Ddcmp(link,1,this::log).readAudit();}}else target=targetReader.readAudit();op.put("prewrite.eva",target);if(!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(target)))throw new IOException("Different C2 serial; nothing written");link.rate(initialRate);Thread.sleep(2500);log("WRITE · Sending configuration once (prices / audit settings)");final byte[] after=new Ddcmp(link,1,this::log).writeAndVerify(payload,auto,whoExpected!=null?whoExpected:direct?null:PriceConfiguration.serial(baseline));resultData=after;op.put("readback.eva",after);
             if(beforeSnapshot!=null&&C2Settings.meaningful(C2Settings.get(C2Settings.find(beforeSnapshot,"CA1"),1))&&!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(after)))throw new IOException("Readback payment serial differs from selected device");
