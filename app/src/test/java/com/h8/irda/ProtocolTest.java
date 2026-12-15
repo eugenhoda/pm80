@@ -20,6 +20,13 @@ public class ProtocolTest {
         assertEquals("50",PricePlan.value(rows.get(0).price));assertEquals("60",PricePlan.value(rows.get(0).keyPrice));
         assertEquals(200,rows.get(1).key);assertEquals("0",PricePlan.value(rows.get(1).price));assertNull(rows.get(1).keyPrice);
     }
+    @Test public void flatSingleBankPrices()throws Exception{
+      byte[] a="ID1*1000979899\r\nID4*0*1008\r\nLA1*0*3*50\r\nLA1*0*103*60\r\n".getBytes(StandardCharsets.US_ASCII);
+      PriceRead r=PriceRead.parse(a,false);assertTrue(r.flat200());assertEquals("60",PricePlan.value(r.rows().get(0).keyPrice));
+      List<PricePlan.Row> rows=Collections.singletonList(new PricePlan.Row(3,103,new java.math.BigDecimal("35"),new java.math.BigDecimal("40")));
+      assertTrue(Eva.text(PriceConfiguration.buildBanks(rows,a)).contains("LC1*0*3*35\r\nLC1*0*103*40"));
+      assertTrue(Eva.text(PriceConfiguration.buildDirectForDevice(rows,a)).contains("LC1*0*103*40"));
+    }
     @Test public void crcKnownVector(){byte[] v="123456789".getBytes(StandardCharsets.US_ASCII);assertEquals(0xBB3D,Ddcmp.crc(v,0,v.length));byte[] f=Ddcmp.control(6,0,1);assertTrue(Ddcmp.valid(f,0,6));f[1]^=1;assertFalse(Ddcmp.valid(f,0,6));}
     @Test public void parseAndPreserve(){assertTrue(Eva.looksComplete(SAMPLE));assertTrue(Eva.summary(SAMPLE).contains("NRI123456789"));assertTrue(Eva.summary(SAMPLE).contains("Sales since reset (VA103): 200"));assertFalse(Eva.looksComplete(Arrays.copyOf(SAMPLE,50)));}
     static class Sim implements Ddcmp.Link {
