@@ -66,7 +66,8 @@ final class PriceConfiguration {
     }
     if(scale<0)throw new IOException("Price scale missing");
     StringBuilder body=new StringBuilder("ST*001*0001\r\n");int count=1;
-    for(PricePlan.Row r:rows){if(r.price!=null){bank(body,ids,r.cash,0,r.price,scale);count++;}if(r.keyPrice!=null){bank(body,ids,r.key,1,r.keyPrice,scale);count++;}}
+    boolean flat=PriceRead.parse(baseline,false).flat200();
+     for(PricePlan.Row r:rows){if(r.price!=null){bank(body,ids,r.cash,0,r.price,scale);count++;}if(r.keyPrice!=null){bank(body,ids,r.key,flat?0:1,r.keyPrice,scale);count++;}}
     byte[] bytes=body.toString().getBytes(StandardCharsets.US_ASCII);
     return ("DXS*H8IRDA0001*VA*V0/6*1\r\n"+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(bytes,0,bytes.length),count+2)).getBytes(StandardCharsets.US_ASCII);
  }
@@ -82,6 +83,17 @@ final class PriceConfiguration {
     for(PricePlan.Row r:rows){if(r.price!=null){bank(body,ids,r.cash,0,r.price,0);count++;}if(r.keyPrice!=null){bank(body,ids,r.key,1,r.keyPrice,0);count++;}}
     byte[] bytes=body.toString().getBytes(StandardCharsets.US_ASCII);
     return ("DXS*H8IRDA0001*VA*V0/6*1\r\n"+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(bytes,0,bytes.length),count+2)).getBytes(StandardCharsets.US_ASCII);
+ }
+ static byte[] buildDirectForDevice(List<PricePlan.Row> rows,byte[] before)throws IOException{
+     if(before==null||!"0".equals(C2Settings.get(C2Settings.find(before,"ID4"),1)))throw new IOException("Direct prices require device scale 0");
+     PriceRead read=PriceRead.parse(before,false);boolean flat=read.flat200(),dual=(read.bankMask()&2)!=0;
+     if(!flat&&!dual){for(PricePlan.Row r:rows)if(r.keyPrice!=null)throw new IOException("Second price range not reported; read configured C2 first");}
+     if(!flat)return buildDirect(rows);
+     Map<Integer,String> ids=new HashMap<>();for(int n=1;n<=200;n++)ids.put(n,Integer.toString(n));
+     StringBuilder body=new StringBuilder("ST*001*0001\r\n");int count=1;
+     for(PricePlan.Row r:rows){if(r.price!=null){bank(body,ids,r.cash,0,r.price,0);count++;}if(r.keyPrice!=null){bank(body,ids,r.key,0,r.keyPrice,0);count++;}}
+     byte[] b=body.toString().getBytes(StandardCharsets.US_ASCII);
+     return ("DXS*H8IRDA0001*VA*V0/6*1\r\n"+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(b,0,b.length),count+2)).getBytes(StandardCharsets.US_ASCII);
  }
  static byte[] withAsset(byte[] payload,String machineSerial,String asset)throws IOException{
     if(!asset.matches("[0-9]{1,20}")||!machineSerial.matches("[A-Za-z0-9 _.-]{1,20}"))throw new IOException("Invalid IC1 identity/asset");
