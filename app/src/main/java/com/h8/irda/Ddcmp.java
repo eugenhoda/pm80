@@ -111,6 +111,33 @@ public final class Ddcmp {
             requireAck();
         }
     }
+    // EVA-DTS 6.1.2 sections 3.6.4.1.2 and 6.2.1.5.
+    // Retain the WHO response's exact serial and zero-default access codes.
+    static byte[] clockProgramBody(byte[] whoReply,java.time.LocalDateTime time)throws IOException{
+        if(whoReply.length<15||u(whoReply[0])!=0x88||u(whoReply[1])!=0xe0||u(whoReply[2])!=1)throw new IOException("Clock: valid WHO response required");
+        for(int i=3;i<7;i++)if(whoReply[i]!=0)throw new IOException("Clock: non-default access codes; no credentials changed");
+        for(int i=7;i<15;i++)if(u(whoReply[i])<0x30||u(whoReply[i])>0x39)throw new IOException("Clock: device did not return an eight-digit machine serial");
+        byte[] b=bytes(0x77,0xe1,0,0,0,0,0,bcd(time.getDayOfMonth()),bcd(time.getMonthValue()),bcd(time.getYear()%100),bcd(time.getHour()),bcd(time.getMinute()),bcd(time.getSecond()),0,0,0x0b);
+        return concat(b,Arrays.copyOfRange(whoReply,7,15));
+    }
+    public byte[] syncClockAndVerify(boolean dynamic,String expectedSerial,java.time.LocalDateTime time)throws IOException{
+        if(dynamic){try{connectDynamic(5);}catch(NoStackException ex){link.rate(2400);pending=new byte[0];rx=tx=0;stack(0,10);}}else stack(0,10);
+        Frame id=command(who(),0xe0);byte[] program=clockProgramBody(id.body,time);
+        String serial=new String(id.body,7,8,java.nio.charset.StandardCharsets.US_ASCII);
+        if(expectedSerial!=null&&!serial.replaceFirst("^0+(?!$)","").equals(expectedSerial.replaceFirst("^0+(?!$)","")))throw new IOException("Clock: different device");
+        log.accept("Clock E1 · existing machine serial "+serial+" · "+time);
+        Frame result;
+        try{result=command(program,0xe1,4000);}
+        catch(InterruptedIOException ex){throw ex;}
+        catch(IOException ex){try{finishWrite();}catch(IOException ignored){}throw ex;}
+        if(result.body.length<15||!Arrays.equals(Arrays.copyOfRange(result.body,3,15),Arrays.copyOfRange(id.body,3,15))){
+            try{finishWrite();}catch(IOException ignored){}
+            throw new IOException("Clock E1 response did not confirm unchanged access codes and serial");
+        }
+        finishWrite();
+        if(dynamic){try{link.rate(2400);Thread.sleep(2500);return new Ddcmp(link,addr,log).readDynamic(5);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}catch(NoStackException ex){link.rate(2400);}}
+        return new Ddcmp(link,addr,log).readAudit();
+    }
     private void finishWrite()throws IOException{tx=(tx+1)&255;turn();send(frame(bytes(0x77,0xFF),rx,tx,addr,false));requireAck();}
     private void requireAck()throws IOException{
         long end=now()+15000;while(now()<end){Frame f=receive((int)Math.max(1,end-now()));if(f==null)break;
@@ -126,11 +153,9 @@ public final class Ddcmp {
         if(!connected)throw new NoStackException();
         return readConnected();
     }
-    public byte[] readPriceConfiguration(boolean dynamic)throws IOException{return readConfigList(dynamic,64);}
-    public byte[] readConfigList(boolean dynamic,int list)throws IOException{
-        if(list!=64&&list!=50)throw new IOException("Only native configuration and dump lists permitted");
+    public byte[] readPriceConfiguration(boolean dynamic)throws IOException{
         if(dynamic){try{connectDynamic(5);}catch(NoStackException ex){log.accept("Native dynamic negotiation failed; retry standard 2400");link.rate(2400);pending=new byte[0];rx=tx=0;stack(0,10);}}else stack(0,10);
-        log.accept("START/STACK OK · requesting configuration list "+list);Frame identity=command(who(),0xE0);rememberWho(identity);log.accept("WHO response: "+hex(identity.body,64));try{return readList(list,15000);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;try{finishWrite();}catch(IOException ignored){}throw new IOException("C2 did not return configuration List "+list+": "+ex.getMessage(),ex);}
+        log.accept("START/STACK OK · requesting configuration list 64");Frame identity=command(who(),0xE0);rememberWho(identity);log.accept("WHO response: "+hex(identity.body,64));try{return readList(64,3000);}catch(IOException ex){if(ex instanceof InterruptedIOException)throw ex;try{finishWrite();}catch(IOException ignored){}throw new IOException("C2 did not return native configuration List 64: "+ex.getMessage(),ex);}
     }
     private byte[] readConnected()throws IOException{return readConnected(2);}
     private byte[] readConnected(int list)throws IOException{

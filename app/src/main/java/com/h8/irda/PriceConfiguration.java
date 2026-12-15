@@ -101,6 +101,10 @@ final class PriceConfiguration {
     byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
     return (text.substring(0,st)+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(bytes,0,bytes.length),count+2)).getBytes(StandardCharsets.US_ASCII);
  }
+ static boolean clockNear(byte[] data,java.time.LocalDateTime sent){
+    java.time.LocalDateTime observed=C2Settings.reportedDateTime(data,true);if(observed==null)observed=C2Settings.reportedDateTime(data,false);
+    return observed!=null&&Math.abs(java.time.Duration.between(observed,sent).getSeconds())<=120;
+ }
  static String verifyClock(byte[] data,java.time.LocalDateTime sent){
     for(String l:Eva.text(data).split("\\r\\n|\\r|\\n")){
        if(!l.startsWith("ID5*"))continue;

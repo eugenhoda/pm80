@@ -82,4 +82,22 @@ public class ProtocolTest {
    java.util.List<PricePlan.Row> entries=java.util.Arrays.asList(new PricePlan.Row(3,103,new java.math.BigDecimal("30"),null),new PricePlan.Row(4,104,new java.math.BigDecimal("40"),null));
    java.util.List<PricePlan.Row> delta=PriceConfiguration.requestedChanges(entries,before);assertEquals(1,delta.size());assertEquals(4,delta.get(0).cash);assertFalse(PriceConfiguration.baselineCovers(delta,before));assertTrue(new String(PriceConfiguration.buildDirect(delta),StandardCharsets.US_ASCII).contains("LC1*0*4*40"));
  }
+
+    @Test public void clockE1PreservesMachineIdentity()throws Exception{
+        byte[] id=Ddcmp.concat(Ddcmp.bytes(0x88,0xe0,1,0,0,0,0),"00000000".getBytes(StandardCharsets.US_ASCII));
+        byte[] body=Ddcmp.clockProgramBody(id,java.time.LocalDateTime.of(2026,12,15,9,48,28));
+        assertArrayEquals(Ddcmp.concat(Ddcmp.bytes(0x77,0xe1,0,0,0,0,0,0x15,0x12,0x26,0x09,0x48,0x28,0,0,0x0b),"00000000".getBytes(StandardCharsets.US_ASCII)),body);
+        id[3]=1;try{Ddcmp.clockProgramBody(id,java.time.LocalDateTime.now());fail("Must not change access codes");}catch(IOException expected){}
+    }
+    @Test public void clockAndBothBankPayloadUsesOriginalIndexes()throws Exception{
+        java.time.LocalDateTime time=java.time.LocalDateTime.of(2026,12,15,9,48,28);
+        List<PricePlan.Row> rows=Arrays.asList(new PricePlan.Row(3,103,new java.math.BigDecimal("35"),new java.math.BigDecimal("40")));
+        byte[] p=PriceConfiguration.withClock(PriceConfiguration.buildDirect(rows),time);
+        String s=new String(p,StandardCharsets.US_ASCII);
+        assertTrue(s.contains("LC1*0*3*35\r\nLC1*1*3*40\r\nIC5*261215*0948*28\r\n"));
+        int st=s.indexOf("ST*"),end=s.indexOf("G85*");
+        assertEquals(String.format(java.util.Locale.ROOT,"%04X",Ddcmp.crc(p,st,end-st)),s.substring(end+4,end+8));
+        assertTrue(s.contains("SE*6*0001"));
+        assertFalse(PriceConfiguration.clockNear("EA3*0*090123*1717\r\n".getBytes(StandardCharsets.US_ASCII),time));
+    }
 }
