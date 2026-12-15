@@ -134,24 +134,12 @@ public class MainActivity extends Activity {
             String currentSerial=C2Settings.get(C2Settings.find(priceEditor.viewData(),"ID1","IC1"),1);
             if(asset!=null){if(priceEditor.sessionData==null||currentSerial.isEmpty())throw new IOException("Read current machine ID first");if(configReadAdapter!=ds.get(0).getDeviceId())throw new IOException("Read the target C2 with this adapter first");}
             if(!changes.isEmpty())priceEditor.saveForWrite();
+             if(configWho==null||!configWho.matches("[0-9]{8}"))throw new IOException("Read target C2 again; WHO unavailable");
             pendingClock=null;pendingAsset=asset;assetSerial=currentSerial;expectedWho=configWho!=null&&configWho.matches("[A-Za-z0-9]{1,8}")?configWho:null;
             syncClock=clock;clockOnly=changes.isEmpty()&&asset==null;deviceInfoRead=false;programming=changes;directProgramming=direct;readingPrices=false;request(ds.get(0));
         }catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
     }
-    private void programPrices(List<PricePlan.Row> rows){
-        if(busy)return;
-        if(priceConfiguration==null&&!priceEditor.direct){Toast.makeText(this,"READ first, or NEW for direct programming",Toast.LENGTH_LONG).show();return;}
-        try{
-            boolean direct=priceEditor.direct;
-            List<PricePlan.Row> changes=direct?rows:PriceConfiguration.changes(rows,priceConfiguration);
-            if(changes.isEmpty()&&!priceEditor.autoClock.isChecked()){priceEditor.status.setText("No changed prices");return;}
-            List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());
-            if(ds.size()!=1)throw new IOException("Connect one USB IrDA");
-            if(!direct&&ds.get(0).getDeviceId()!=priceDeviceId)throw new IOException("Adapter changed; read configuration again");
-            priceEditor.saveForWrite();
-            syncClock=true;clockOnly=changes.isEmpty();deviceInfoRead=false;programming=changes;directProgramming=direct;readingPrices=false;request(ds.get(0));
-        }catch(Exception ex){priceEditor.status.setText(ex.getMessage());}
-    }
+    private void programPrices(List<PricePlan.Row> rows){programCombined(rows,null,priceEditor.autoClock.isChecked());}
     private void choose(){if(busy)return;readingPrices=false;programming=null;if(audit!=null&&currentEntry==null){new AlertDialog.Builder(this).setTitle("Audit i paruajtur").setMessage("Ruaj auditin aktual para leximit tjetër.").setPositiveButton("OK",null).show();return;}List<UsbDevice> ds=new ArrayList<>(manager.getDeviceList().values());if(ds.isEmpty()){setStatus("No USB device. Connect the OTG adapter.",false);return;}
         if(ds.size()==1)request(ds.get(0));else{String[] names=new String[ds.size()];for(int i=0;i<names.length;i++)names[i]=describe(ds.get(i));new AlertDialog.Builder(this).setTitle("Select USB IrDA adapter").setItems(names,(d,i)->request(ds.get(i))).show();}}
     private void request(UsbDevice d){operationBefore=(readingPrices||programming!=null)&&priceEditor.sessionData!=null?priceEditor.sessionData.clone():null;cancelled=false;activeId=d.getDeviceId();if(!readingPrices&&programming==null){lookupGeneration++;refreshMatch.setEnabled(true);operators.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,new String[]{}));audit=null;rawBytes=null;currentEntry=null;snapshot=null;matchPanel.setVisibility(View.GONE);clientInput.setText("");result.setText("");}synchronized(trace){trace.setLength(0);}liveTrace.setText("TX/RX · starting");writeTrace.setText("TX/RX · starting");log("USB "+describe(d));setBusy(true);showOperation(clockOnly?"Synchronizing clock":programming!=null?"Writing configuration":deviceInfoRead?"Reading native configuration":readingPrices?"Reading C2 configuration":"Reading audit");
@@ -180,7 +168,7 @@ public class MainActivity extends Activity {
             else data=primary.readConfigAudit(false);
             resultData=data;op.put("list2.eva",data);configWho=primary.readWhoSerial();configReadAdapter=d.getDeviceId();PriceRead parsed=PriceRead.parse(data,false);boolean hasPrices=false,validPrices=false;
             try{parsed.rows();hasPrices=true;}catch(Exception ex){log("List 2 price table: "+ex.getMessage());}
-            if(hasPrices)try{PriceConfiguration.serial(data);validPrices=true;}catch(Exception ex){log("Write identity unavailable: "+ex.getMessage());}
+            if(hasPrices)validPrices=configWho!=null&&configWho.matches("[0-9]{8}")&&C2Settings.meaningful(C2Settings.get(C2Settings.find(data,"CA1"),1));
             byte[] extra=null;String note="List 64 not needed";
             if(!hasPrices||C2Settings.tubeCount(data)<6){
                 note="List 64 not returned";
@@ -204,44 +192,46 @@ public class MainActivity extends Activity {
             List<PricePlan.Row> rows=writeRows;
             byte[] baseline=priceConfiguration;
             priceConfiguration=null;
-            byte[] payload=direct?PriceConfiguration.buildDirect(rows):PriceConfiguration.buildBanks(rows,baseline);if(requestedAsset!=null)payload=PriceConfiguration.withAsset(payload,originalAssetSerial,requestedAsset);
-            final java.time.LocalDateTime clockSent=pendingClock!=null?pendingClock:java.time.LocalDateTime.now();
-            if(clock){payload=PriceConfiguration.withClock(payload,clockSent);log("IC5 · phone local time "+clockSent);}
-            if(!rows.isEmpty())log("Preparing prices · "+rows.size()+" changed rows");if(requestedAsset!=null)log("Preparing audit machine number · "+requestedAsset);if(clock)log("Preparing audit clock · "+clockSent);if(PriceEditor.tubeDraft!=null){op.put("blocked_tubes.json",PriceEditor.tubeDraft.toString().getBytes(StandardCharsets.UTF_8));log("Tubes: BLOCKED — writable fields not identified");}op.put("requested.eva",payload);log("WRITE · "+rows.size()+" changed selections · "+payload.length+" bytes"+(requestedAsset==null?"":" · IC106 "+requestedAsset));log(Eva.text(payload));
             if(beforeSnapshot==null||!C2Settings.meaningful(C2Settings.get(C2Settings.find(beforeSnapshot,"CA1"),1)))throw new IOException("READ C2 before writing");
-            // The v0.30–0.34 direct transfer path. Retain preflight for asset changes only.
-            if(requestedAsset!=null){
+            if(whoExpected==null)throw new IOException("Read target C2 first");
+            if(requestedAsset!=null||whoExpected.matches("0+")){
                 Ddcmp targetReader=new Ddcmp(link,1,this::log);byte[] target;
-                if(auto){try{target=targetReader.readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);target=new Ddcmp(link,1,this::log).readAudit();}}else target=targetReader.readAudit();
+                if(auto){try{target=targetReader.readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);targetReader=new Ddcmp(link,1,this::log);target=targetReader.readAudit();}}else target=targetReader.readAudit();
                 op.put("prewrite.eva",target);
                 if(!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(target)))throw new IOException("Different C2 serial; nothing written");
                 link.rate(initialRate);Thread.sleep(2500);
             }
-            log("WRITE LC1 / IC5 · original direct transfer");
-            byte[] after=new Ddcmp(link,1,this::log).writeAndVerify(payload,auto,whoExpected!=null?whoExpected:direct?null:PriceConfiguration.serial(baseline));
-            resultData=after;op.put("readback.eva",after);
-            if(!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(after)))throw new IOException("Readback payment serial differs from selected device");
-            java.time.LocalDateTime finalClockSent=clockSent;String clockDetail="";
-            if(clock&&!PriceConfiguration.clockNear(after,clockSent)){
+            byte[] after=beforeSnapshot;
+            if(!rows.isEmpty()||requestedAsset!=null){
+                byte[] payload=direct?PriceConfiguration.buildDirectForDevice(rows,beforeSnapshot):PriceConfiguration.buildBanks(rows,baseline);
+                if(requestedAsset!=null)payload=PriceConfiguration.withAsset(payload,originalAssetSerial,requestedAsset);
+                op.put("requested.eva",payload);log("WRITE LC1 / IC1 · "+rows.size()+" changed rows");log(Eva.text(payload));
+                after=new Ddcmp(link,1,this::log).writeAndVerify(payload,auto,whoExpected);
+                resultData=after;op.put("readback.eva",after);
+                if(!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(after)))throw new IOException("Readback payment serial differs");
+            }
+            java.time.LocalDateTime finalClockSent=java.time.LocalDateTime.now();String clockDetail="";
+            boolean e1Accepted=false;
+            if(clock){
                 try{
-                    link.rate(initialRate);Thread.sleep(2500);
+                    if(!rows.isEmpty()||requestedAsset!=null){link.rate(initialRate);Thread.sleep(2500);}
                     finalClockSent=java.time.LocalDateTime.now();
                     byte[] clockAfter=new Ddcmp(link,1,this::log).syncClockAndVerify(auto,whoExpected,finalClockSent);
                     op.put("clock_readback.eva",clockAfter);
                     if(!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(clockAfter)))throw new IOException("Clock readback serial differs");
-                    after=clockAfter;resultData=after;
+                    after=clockAfter;resultData=after;e1Accepted=true;clockDetail="E1 accepted · ";
                 }catch(InterruptedIOException ex){throw ex;}
                 catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
-                catch(Exception ex){clockDetail="\nClock E1: "+ex.getMessage();log(clockDetail);finalClockSent=clockSent;}
+                catch(Exception ex){clockDetail="E1 not confirmed: "+ex.getMessage()+" · ";log(clockDetail);if(onlyClock)throw ex;}
             }
             if(beforeSnapshot!=null&&C2Settings.meaningful(C2Settings.get(C2Settings.find(beforeSnapshot,"CA1"),1))&&!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(after)))throw new IOException("Readback payment serial differs from selected device");
             PriceConfiguration.Verification prices=PriceConfiguration.inspectPrices(rows,after);
             final boolean assetOk=requestedAsset==null||requestedAsset.equals(C2Settings.machineNumber(after));
-            final String clockResult=clock?PriceConfiguration.verifyClock(after,finalClockSent)+clockDetail:"Clock: unchanged";
+            final String clockResult=clock?clockDetail+PriceConfiguration.verifyClock(after,finalClockSent):"Clock: unchanged";
             final String report=prices.report()+(requestedAsset==null?"Machine number: unchanged":"Machine number: "+(assetOk?"verified "+requestedAsset:"NOT verified; reported "+C2Settings.machineNumber(after)))+"\n"+clockResult;
             log(report);op.put("verification.txt",report.getBytes(StandardCharsets.UTF_8));outcome=report+(PriceEditor.tubeDraft!=null?"\nTubes: BLOCKED — not sent":"");
             priceConfiguration=null;priceDeviceId=-1;
-            final boolean clockOk=!clock||clockResult.startsWith("Clock verified");final boolean partial=!prices.complete()||!assetOk||!clockOk;
+            final boolean clockOk=!clock||(e1Accepted&&!clockResult.contains("mismatch")&&!clockResult.contains("DIFFERS"));final boolean partial=!prices.complete()||!assetOk||!clockOk;
             final byte[] verifiedData=after;
             completion=()->{if(destroyed)return;if(assetOk&&requestedAsset!=null)PriceEditor.machineDraft=null;if(clock&&clockOk){PriceEditor.manualClock="";priceEditor.autoClock.setChecked(false);}priceEditor.clearPriceDraft();priceEditor.showNative(PriceRead.parse(verifiedData,false));priceEditor.session(verifiedData,"Post-write readback");priceEditor.done(report);if(partial){priceEditor.writeOutcomeUnknown=true;List<PricePlan.Row> pending=PriceConfiguration.requestedChanges(rows,verifiedData);priceEditor.staged=pending.isEmpty()?null:pending;for(PricePlan.Row row:pending){if(row.keyPrice!=null)priceEditor.setBankMode(2);else if(priceEditor.bankMode==0)priceEditor.setBankMode(1);priceEditor.updating=true;try{if(row.price!=null)priceEditor.cash[row.cash-1].setText(PricePlan.value(row.price));if(row.keyPrice!=null)priceEditor.key[row.cash-1].setText(PricePlan.value(row.keyPrice));}finally{priceEditor.updating=false;}}priceEditor.summary.setText("Some changes not verified · inspect ZIP");priceEditor.openReadResults();}};
             return;
