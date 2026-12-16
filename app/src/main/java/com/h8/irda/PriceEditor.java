@@ -93,7 +93,7 @@ final class PriceEditor {
  void reviewWrite(){
   if(busy||!requireRead())return;leaveDraft.run();if(priceDirty&&!stagePrices(false))return;if(writeOutcomeUnknown){toast("Previous write outcome unknown. READ before retrying.");return;}
   boolean hasPrices=staged!=null&&!staged.isEmpty(),clock=autoClock.isChecked();String asset=machineDraft==null?null:machineDraft.optString("requestedMachineNumber",null);
-  if(asset!=null&&asset.equals(C2Settings.machineNumber(viewData())))asset=null;
+  if(asset!=null&&C2Settings.machineNumberMatches(viewData(),asset))asset=null;
   final String requested=asset;final List<PricePlan.Row> rows=hasPrices?new ArrayList<>(staged):Collections.emptyList();
   String msg="Prices: "+(hasPrices?rows.size()+" staged rows · "+(bankMode==1?"100 × 1":"100 × 2")+(direct?" · direct LC1":""):"unchanged")+"\nClock: "+(clock?"Synchronize with phone":"unchanged")+"\nMachine number: "+(requested==null?"unchanged":requested+" · may reset audit data");
   boolean blocked=tubeDraft!=null;if(tubeDraft!=null)msg+="\nTubes: pending on phone; not included in this transfer.";if(!changerFile.isEmpty()||!validatorFile.isEmpty())msg+="\nFlash: separate module; no firmware bytes included in configuration write.";
@@ -168,14 +168,23 @@ final class PriceEditor {
   label(detail,"Module: "+C2Settings.display(C2Settings.get(am,2)),18,GREEN);label(detail,"Audit firmware: "+C2Settings.display(C2Settings.get(am,3)),16,WHITE);
   label(detail,"Current machine number",14,WHITE);label(detail,old,25,GREEN);
   EditText num=edit(detail,"Machine number",false);num.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);num.setText(machineDraft!=null?machineDraft.optString("requestedMachineNumber",old):old.equals("Not reported")?"":old);
-  label(detail,"Clock / Date",18,GREEN);label(detail,C2Settings.clockReport(data),14,WHITE);
-  btn(detail,"SYNC DATE & TIME",()->{manualClock="";clockOnlyAction.run();},false);
   final String initial=num.getText().toString();
   java.util.function.Supplier<Boolean> save=()->{try{
-    String n=num.getText().toString().trim();if(!n.equals(initial)||machineDraft!=null){if(!n.matches("[0-9]{1,10}"))throw new IOException("Machine number must be 1–10 digits");if(n.equals(old))machineDraft=null;else machineDraft=new JSONObject().put("requestedMachineNumber",n).put("previousSerial",C2Settings.paymentSerial(data)).put("previousAsset",old);draftSerial=C2Settings.paymentSerial(data);}
+    String n=num.getText().toString().trim();if(!n.equals(initial)||machineDraft!=null){if(!n.matches("[0-9]{1,10}"))throw new IOException("Machine number must be 1–10 digits");if(C2Settings.machineNumberMatches(data,n))machineDraft=null;else machineDraft=new JSONObject().put("requestedMachineNumber",n).put("previousSerial",C2Settings.paymentSerial(data)).put("previousAsset",old);draftSerial=C2Settings.paymentSerial(data);}
     manualClock="";return true;
    }catch(Exception ex){toast("Invalid audit settings: "+ex.getMessage());return false;}};
-  leaveDraft=()->save.get();btn(detail,"SAVE & BACK",()->{if(save.get()){leaveDraft=()->{};openReadResults();}},false);
+  leaveDraft=()->save.get();
+  btn(detail,"WRITE MACHINE NUMBER",()->{
+    if(busy||!save.get())return;
+    String n=num.getText().toString().trim();
+    if(!n.matches("[0-9]{1,10}")){toast("Machine number must be 1–10 digits");return;}
+    if(C2Settings.machineNumberMatches(data,n)){toast("Machine number already matches");return;}
+    if(writeOutcomeUnknown){toast("Read C2 again before retrying a write");return;}
+    new AlertDialog.Builder(a).setTitle("WRITE MACHINE NUMBER").setMessage("Current: "+old+"\nNew: "+n+"\n\nOnly the machine number will be sent. Changing it may reset audit totals. A fresh audit backup will be saved before writing.").setNegativeButton("Cancel",null).setPositiveButton("WRITE",(dlg,w)->combinedWrite.run(Collections.emptyList(),n,false)).show();
+  },false);
+  label(detail,"Clock / Date",18,GREEN);label(detail,C2Settings.clockReport(data),14,WHITE);
+  btn(detail,"SYNC DATE & TIME",()->{if(busy||!save.get())return;manualClock="";clockOnlyAction.run();},false);
+  btn(detail,"SAVE & BACK",()->{if(save.get()){leaveDraft=()->{};openReadResults();}},false);
   label(detail,"Machine number changes can reset existing audit totals.",13,WHITE);
  }
  void limitsPage(){tubePage();}
