@@ -72,6 +72,24 @@ public class ProtocolTest {
         assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readAutoAudit());
         assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);
     }
+    @Test public void verificationRetriesOnlyReadAfterSequenceGap()throws Exception{
+        Sim s=new Sim(false,false,false){
+            int attempt=0;
+            @Override public void rate(int baud){}
+            @Override public void write(byte[] b)throws IOException{
+                if(Ddcmp.u(b[0])==5&&Ddcmp.u(b[1])==6){queue.clear();attempt++;}
+                if(Ddcmp.u(b[0])==0x81&&Ddcmp.u(b[9])==0xe2&&attempt==1){
+                    int tx=Ddcmp.u(b[4]);commands.add(0xe2);
+                    add(Ddcmp.frame(Ddcmp.bytes(0x88,0xe2,1,2,1,0,0,SAMPLE.length>>>8,SAMPLE.length&255),tx,2,1,false));
+                    add(Ddcmp.frame(Ddcmp.concat(Ddcmp.bytes(0x99,0),SAMPLE),tx,4,1,false));
+                    return;
+                }
+                super.write(b);
+            }
+        };
+        assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).verifyCompletedWrite(true));
+        assertEquals(Arrays.asList(0xe0,0xe2,0xe0,0xe2,0xff),s.commands);
+    }
     @Test public void readKnownLength()throws Exception{Sim s=new Sim(false,false,false);assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readAudit());assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);}
     @Test public void readUnknownLength()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,true,false),1,x->{}).readAudit());}
     @Test public void readAlternateLengthOrder()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,false,true),1,x->{}).readAudit());}
