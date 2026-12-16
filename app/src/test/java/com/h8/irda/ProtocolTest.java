@@ -60,6 +60,18 @@ public class ProtocolTest {
         assertEquals(Arrays.asList(2400,19200),speeds);
         assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);
     }
+    @Test public void automaticReaderRecoversAfterInitialNoStack()throws Exception{
+        Sim s=new Sim(false,false,false){
+            int starts=0;
+            @Override public void rate(int baud){}
+            @Override public void write(byte[] b)throws IOException{
+                if(Ddcmp.u(b[0])==5&&Ddcmp.u(b[1])==6&&++starts<=3)return;
+                super.write(b);
+            }
+        };
+        assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readAutoAudit());
+        assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);
+    }
     @Test public void readKnownLength()throws Exception{Sim s=new Sim(false,false,false);assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readAudit());assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);}
     @Test public void readUnknownLength()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,true,false),1,x->{}).readAudit());}
     @Test public void readAlternateLengthOrder()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,false,true),1,x->{}).readAudit());}
