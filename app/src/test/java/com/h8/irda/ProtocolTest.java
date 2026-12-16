@@ -29,7 +29,7 @@ public class ProtocolTest {
     }
     @Test public void independentMachineNumberPayload()throws Exception{
         byte[] p=PriceConfiguration.withAsset(PriceConfiguration.buildDirect(Collections.emptyList()),"1000979899","1234567890");
-        String s=Eva.text(p);assertTrue(s.contains("IC1******1234567890\r\n"));assertFalse(s.contains("LC1*"));assertFalse(s.contains("IC5*"));
+        String s=Eva.text(p);assertTrue(s.contains("IC1*1000979899*****1234567890\r\n"));assertFalse(s.contains("LC1*"));assertFalse(s.contains("IC5*"));
         int st=s.indexOf("ST*"),end=s.indexOf("G85*");assertEquals(String.format(java.util.Locale.ROOT,"%04X",Ddcmp.crc(p,st,end-st)),s.substring(end+4,end+8));assertTrue(s.contains("SE*4*0001"));
         assertTrue(C2Settings.machineNumberMatches("ID1*OLD*****0000000123\r\n".getBytes(StandardCharsets.US_ASCII),"123"));
         assertFalse(C2Settings.machineNumberMatches("ID1*123*****456\r\n".getBytes(StandardCharsets.US_ASCII),"123"));
@@ -83,7 +83,7 @@ public class ProtocolTest {
   assertEquals(1,PriceRead.parse(a,false).bankMask());assertEquals(3,PriceRead.parse(b,false).bankMask());
   java.util.List<PricePlan.Row> rows=java.util.Collections.singletonList(new PricePlan.Row(3,103,new java.math.BigDecimal("70"),null));
   String payload=new String(PriceConfiguration.withAsset(PriceConfiguration.buildDirect(rows),"0","123456"),StandardCharsets.US_ASCII);
-  assertTrue(payload.contains("LC1*0*3*70"));assertFalse(payload.contains("LC1*1*"));assertTrue(payload.contains("IC1******123456\r\n"));assertFalse(payload.contains("IC1*0*"));
+  assertTrue(payload.contains("LC1*0*3*70"));assertFalse(payload.contains("LC1*1*"));assertTrue(payload.contains("IC1*0*****123456\r\n"));
  }
 
  @Test public void partialSingleBankReadback(){
