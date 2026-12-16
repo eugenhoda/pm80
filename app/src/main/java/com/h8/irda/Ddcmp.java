@@ -85,6 +85,7 @@ public final class Ddcmp {
         if(u(f.body[2])!=1)throw new IOException("Device rejected command 0x"+Integer.toHexString(response)+" status="+u(f.body[2])+" RX="+hex(f.body,64));return f;
     }
     static final int[] RATES={0,1200,2400,4800,9600,19200,38400,57600,115200};
+    private int lastNegotiatedRate=2400;
     private Frame stack(int code,int attempts)throws IOException{
         for(int i=0;i<attempts;i++){
             send(crcAppend(bytes(5,6,0x40,0,code,addr)));
@@ -98,18 +99,41 @@ public final class Ddcmp {
         Frame f=stack(maxCode,3);
         int slave=u(f.head[3]),echo=u(f.head[4]);log.accept("STACK speed offer: slave="+slave+" master="+echo);
         int chosen=slave>=2&&slave<=8&&echo>=2&&echo<=8?Math.min(maxCode,Math.min(slave,echo)):2;
+        lastNegotiatedRate=RATES[chosen];
         if(chosen>2){turn();link.rate(RATES[chosen]);pending=new byte[0];turn();stack(0,3);}
         log.accept("Negotiated baud: "+RATES[chosen]);
     }
+    // Read-only recovery: no programming or reset commands are issued here.
+    public byte[] readAutoAudit()throws IOException{
+        lastNegotiatedRate=2400;
+        try{return readDynamic(5);}catch(NoStackException ex){
+            log.accept("STACK timeout · initial/negotiated rate "+lastNegotiatedRate+" · restarting read-only session");
+        }
+        int offered=lastNegotiatedRate;
+        pauseBeforeReadRetry();
+        try{return readDynamic(5);}catch(NoStackException ex){log.accept("Second dynamic STACK timeout");}
+        java.util.LinkedHashSet<Integer> candidates=new java.util.LinkedHashSet<>();
+        candidates.add(2400);candidates.add(offered);candidates.add(lastNegotiatedRate);candidates.add(19200);candidates.add(9600);candidates.add(4800);
+        NoStackException last=null;
+        for(int rate:candidates){
+            pauseBeforeReadRetry();link.rate(rate);pending=new byte[0];rx=tx=0;readWhoSerial="";
+            log.accept("Read-only STACK recovery · fixed "+rate+" baud");
+            try{return readAudit(rate==2400?10:3);}catch(NoStackException ex){last=ex;}
+        }
+        throw last==null?new NoStackException():last;
+    }
+    private void pauseBeforeReadRetry()throws IOException{
+        try{Thread.sleep(2500);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
+    }
     public byte[] readConfigAudit(boolean dynamic)throws IOException{
         try{
-            if(dynamic)return readDynamic(5);
+            if(dynamic)return readAutoAudit();
             return readAudit();
         }catch(ReceiveIntegrityException ex){
             log.accept("Configuration read interrupted by CRC errors · restarting read-only List 2 once");
             try{Thread.sleep(2500);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
             pending=new byte[0];rx=tx=0;readWhoSerial="";
-            if(dynamic)return readDynamic(5);
+            if(dynamic)return readAutoAudit();
             return readAudit();
         }
     }
