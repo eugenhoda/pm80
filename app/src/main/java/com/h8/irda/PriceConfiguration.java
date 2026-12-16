@@ -96,10 +96,10 @@ final class PriceConfiguration {
      return ("DXS*H8IRDA0001*VA*V0/6*1\r\n"+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(b,0,b.length),count+2)).getBytes(StandardCharsets.US_ASCII);
  }
  static byte[] withAsset(byte[] payload,String machineSerial,String asset)throws IOException{
-    if(!asset.matches("[0-9]{1,20}")||!machineSerial.matches("[A-Za-z0-9 _.-]{1,20}"))throw new IOException("Invalid IC1 identity/asset");
+    if(asset==null||!asset.matches("[0-9]{1,10}"))throw new IOException("Machine number must be 1–10 digits");
     String text=new String(payload,StandardCharsets.US_ASCII);int st=text.indexOf("ST*001*0001\r\n"),end=text.indexOf("G85*",st);
     if(st<0||end<0)throw new IOException("Invalid configuration envelope");
-    String body=text.substring(st,end)+"IC1*"+machineSerial+"*****"+asset+"\r\n";byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
+    String body=text.substring(st,end)+"IC1******"+asset+"\r\n";byte[] bytes=body.getBytes(StandardCharsets.US_ASCII);
     int count=body.split("\r\n").length;return (text.substring(0,st)+body+String.format(Locale.ROOT,"G85*%04X\r\nSE*%d*0001\r\nDXE*1*1\r\n",Ddcmp.crc(bytes,0,bytes.length),count+2)).getBytes(StandardCharsets.US_ASCII);
  }
  static byte[] withClock(byte[] payload,java.time.LocalDateTime time)throws IOException{return withClock(payload,time,false);}
