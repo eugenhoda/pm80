@@ -75,7 +75,7 @@ public final class Ddcmp {
             if(f.control()){int cmd=u(f.head[1]);if(cmd==3){log.accept("REP received · acknowledging last received sequence "+rx);ack();continue;}if(cmd==2)throw new IOException("Device NACK: "+(u(f.head[2])&63)); if(cmd==6)throw new IOException("Device restarted DDCMP session");continue;}
             if(f.ack()!=tx){log.accept("Unexpected response acknowledgement: "+f.ack());continue;}
             if(f.seq()==rx){ack();continue;}
-            if(f.seq()!=((rx+1)&255))throw new IOException("DDCMP sequence mismatch");rx=f.seq();ack();return f;
+            if(f.seq()!=((rx+1)&255))throw new ReceiveIntegrityException("DDCMP sequence mismatch: expected "+((rx+1)&255)+", received "+f.seq());rx=f.seq();ack();return f;
         }throw new IOException("Timeout waiting for DDCMP application response; inspect RX CONTROL frames");
     }
     private Frame command(byte[] b,int response) throws IOException {return command(b,response,15000);}
@@ -146,12 +146,32 @@ public final class Ddcmp {
         writeTransfer(payload,dynamic,expectedSerial);
         log.accept("WRITE data acknowledged · FINISH before separate verification");
         finishWrite();
-        // Never repeat a write automatically.
-        try{Thread.sleep(2500);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
-        Ddcmp reader=new Ddcmp(link,addr,log);byte[] after;
-        if(dynamic){link.rate(2400);try{after=reader.readDynamic(5);}catch(NoStackException ex){link.rate(2400);reader=new Ddcmp(link,addr,log);after=reader.readAudit();}}
-        else after=reader.readAudit();
-        readWhoSerial=reader.readWhoSerial();return after;
+        // Write and FINISH are never repeated. Retry only independent List 2 verification.
+        return verifyCompletedWrite(dynamic);
+    }
+    byte[] verifyCompletedWrite(boolean dynamic)throws IOException{
+        IOException failure=null;
+        int[] speeds=dynamic?new int[]{5,4,2}:new int[]{0,0};
+        for(int i=0;i<speeds.length;i++){
+            pauseBeforeReadRetry();
+            Ddcmp reader=new Ddcmp(link,addr,log);
+            try{
+                byte[] after;
+                if(dynamic){
+                    link.rate(2400);
+                    if(speeds[i]==2)after=reader.readAudit();
+                    else after=reader.readDynamic(speeds[i]);
+                }else after=reader.readAudit();
+                readWhoSerial=reader.readWhoSerial();
+                log.accept("Post-write List 2 verification complete");
+                return after;
+            }catch(InterruptedIOException ex){throw ex;}
+            catch(IOException ex){
+                failure=ex;
+                log.accept("Post-write verification read failed: "+ex.getMessage()+" · no write repeated");
+            }
+        }
+        throw new IOException("WRITE acknowledged; verification read incomplete. READ C2 before any further write. "+(failure==null?"":failure.getMessage()),failure);
     }
     public void writeConfiguration(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{writeTransfer(payload,dynamic,expectedSerial);finishWrite();}
     private void writeTransfer(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{
