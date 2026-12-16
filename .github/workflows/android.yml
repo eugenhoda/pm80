@@ -36,4 +36,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/H8-IrDA-Service.apk --target "$GITHUB_SHA" --title "H8 IrDA Service v0.45" --notes "E1 phone clock programming, 1x200/2x100 price addressing, six-tube parsing and local limits planner. Native bank switching, tube and coin acceptance programming remain unavailable." --prerelease
+          gh release create "test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/H8-IrDA-Service.apk --target "$GITHUB_SHA" --title "H8 IrDA Service v0.46" --notes "Separate WRITE MACHINE NUMBER and SYNC DATE & TIME controls, IC106-only machine number payload, pre-write audit backup and readback verification. Retains prices and tube planner. Hardware verification of IC106 pending." --prerelease
