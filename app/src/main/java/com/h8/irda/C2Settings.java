@@ -57,6 +57,10 @@ final class C2Settings {
  }
  static String paymentSerial(byte[] data){return display(get(find(data,"CA1"),1));}
  static String machineNumber(byte[] data){return display(get(find(data,"ID1","IC1"),6));}
+ static boolean machineNumberMatches(byte[] data,String requested){
+  String reported=machineNumber(data);
+  return requested!=null&&requested.matches("[0-9]{1,10}")&&reported.matches("[0-9]{1,20}")&&new java.math.BigInteger(requested).equals(new java.math.BigInteger(reported));
+ }
  static String model(byte[] data){String s=get(find(data,"CA1"),2).trim();return s.isEmpty()?display(get(find(data,"ID1","IC1"),2)):s.replaceAll("\\s+"," ");}
  static String changerRevision(byte[] data){return display(get(find(data,"CA1"),3));}
  static String tubeSummary(byte[] data){StringBuilder b=new StringBuilder();int n=0;for(Tube t:tubes(data))if(t!=null){n++;b.append("Tube ").append(t.name).append(" · ").append(amount(data,""+t.denomination)).append(" · MA5 ").append(t.min).append(" / ").append(t.max).append('\n');}return n==0?"MA5 tube data not reported":b+"Reported tubes: "+n+"/6";}
