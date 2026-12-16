@@ -123,8 +123,11 @@ public final class Ddcmp {
         log.accept("WRITE data acknowledged · FINISH before separate verification");
         finishWrite();
         // Never repeat a write automatically.
-        if(dynamic){try{link.rate(2400);Thread.sleep(2500);return new Ddcmp(link,addr,log).readDynamic(5);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}catch(NoStackException ex){link.rate(2400);}}
-        return new Ddcmp(link,addr,log).readAudit();
+        try{Thread.sleep(2500);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
+        Ddcmp reader=new Ddcmp(link,addr,log);byte[] after;
+        if(dynamic){link.rate(2400);try{after=reader.readDynamic(5);}catch(NoStackException ex){link.rate(2400);reader=new Ddcmp(link,addr,log);after=reader.readAudit();}}
+        else after=reader.readAudit();
+        readWhoSerial=reader.readWhoSerial();return after;
     }
     public void writeConfiguration(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{writeTransfer(payload,dynamic,expectedSerial);finishWrite();}
     private void writeTransfer(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{
