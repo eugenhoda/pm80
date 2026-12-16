@@ -194,12 +194,15 @@ public class MainActivity extends Activity {
             priceConfiguration=null;
             if(beforeSnapshot==null||!C2Settings.meaningful(C2Settings.get(C2Settings.find(beforeSnapshot,"CA1"),1)))throw new IOException("READ C2 before writing");
             if(whoExpected==null)throw new IOException("Read target C2 first");
+            String freshAssetSerial=originalAssetSerial;
             if(requestedAsset!=null||whoExpected.matches("0+")){
                 Ddcmp targetReader=new Ddcmp(link,1,this::log);byte[] target;
                 if(auto){try{target=targetReader.readDynamic(5);}catch(Ddcmp.NoStackException ex){link.rate(2400);targetReader=new Ddcmp(link,1,this::log);target=targetReader.readAudit();}}else target=targetReader.readAudit();
                 op.put("prewrite.eva",target);
                 if(!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(target)))throw new IOException("Different C2 serial; nothing written");
                 if(requestedAsset!=null){
+                    freshAssetSerial=C2Settings.get(C2Settings.find(target,"ID1","IC1"),1);
+                    log("Machine number before: "+C2Settings.machineNumber(target)+" · ID101: "+freshAssetSerial+" · WHO: "+targetReader.readWhoSerial());
                     OperationCapture backup=new OperationCapture(this,"BEFORE_MACHINE_NUMBER");
                     backup.put("audit.eva",target);
                     File saved=backup.finish(C2Settings.paymentSerial(target),"Pre-write audit backup","Saved before machine number programming");
@@ -211,7 +214,7 @@ public class MainActivity extends Activity {
             byte[] after=beforeSnapshot;
             if(!rows.isEmpty()||requestedAsset!=null){
                 byte[] payload=rows.isEmpty()?PriceConfiguration.buildDirect(Collections.emptyList()):direct?PriceConfiguration.buildDirectForDevice(rows,beforeSnapshot):PriceConfiguration.buildBanks(rows,baseline);
-                if(requestedAsset!=null)payload=PriceConfiguration.withAsset(payload,originalAssetSerial,requestedAsset);
+                if(requestedAsset!=null)payload=PriceConfiguration.withAsset(payload,freshAssetSerial,requestedAsset);
                 op.put("requested.eva",payload);log("WRITE LC1 / IC1 · "+rows.size()+" changed rows");log(Eva.text(payload));
                 Ddcmp writer=new Ddcmp(link,1,this::log);after=writer.writeAndVerify(payload,auto,whoExpected);currentWho=writer.readWhoSerial();
                 resultData=after;op.put("readback.eva",after);
@@ -234,6 +237,7 @@ public class MainActivity extends Activity {
             if(beforeSnapshot!=null&&C2Settings.meaningful(C2Settings.get(C2Settings.find(beforeSnapshot,"CA1"),1))&&!C2Settings.paymentSerial(beforeSnapshot).equals(C2Settings.paymentSerial(after)))throw new IOException("Readback payment serial differs from selected device");
             PriceConfiguration.Verification prices=PriceConfiguration.inspectPrices(rows,after);
             final boolean assetOk=requestedAsset==null||C2Settings.machineNumberMatches(after,requestedAsset);
+            if(requestedAsset!=null)log("Machine number readback: requested "+requestedAsset+" · ID106 "+C2Settings.machineNumber(after)+" · ID101 "+C2Settings.get(C2Settings.find(after,"ID1","IC1"),1)+" · WHO "+currentWho);
             final String clockResult=clock?clockDetail+PriceConfiguration.verifyClock(after,finalClockSent):"Clock: unchanged";
             final String report=prices.report()+(requestedAsset==null?"Machine number: unchanged":"Machine number: "+(assetOk?"verified "+requestedAsset:"NOT verified; reported "+C2Settings.machineNumber(after)))+"\n"+clockResult;
             log(report);op.put("verification.txt",report.getBytes(StandardCharsets.UTF_8));outcome=report+(PriceEditor.tubeDraft!=null?"\nTubes: BLOCKED — not sent":"");
