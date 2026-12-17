@@ -36,4 +36,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/H8-IrDA-Service.apk --target "$GITHUB_SHA" --title "H8 IrDA Service v0.49" --notes "Recover post-write List 2 verification after sequence gaps using lower baud rates. Never repeat configuration writes. No machine-number payload or UI changes. Physical machine-number programming remains unverified." --prerelease
+          gh release create "test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/H8-IrDA-Service.apk --target "$GITHUB_SHA" --title "H8 IrDA Service v0.50" --notes "Separate List 1 Audit Collection and List 2 Audit Reader. Save complete collection before FINISH, retain confirmation state, no automatic repeat; configuration reads unchanged. Physical collection verification pending." --prerelease
