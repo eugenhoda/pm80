@@ -90,6 +90,30 @@ public class ProtocolTest {
         assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).verifyCompletedWrite(true));
         assertEquals(Arrays.asList(0xe0,0xe2,0xe0,0xe2,0xff),s.commands);
     }
+    static class CollectSim extends Sim {
+        boolean saved,finishSeen;int requestedList;
+        CollectSim(){super(false,false,false);}
+        @Override public void rate(int baud){}
+        @Override public void write(byte[] b)throws IOException{
+            if(Ddcmp.u(b[0])==0x81&&Ddcmp.u(b[9])==0xe2){
+                requestedList=Ddcmp.u(b[11]);assertEquals(1,requestedList);commands.add(0xe2);
+                int tx=Ddcmp.u(b[4]);add(Ddcmp.frame(Ddcmp.bytes(0x88,0xe2,1,1,1,0,0,SAMPLE.length>>>8,SAMPLE.length&255),tx,2,1,false));
+                add(Ddcmp.frame(Ddcmp.concat(Ddcmp.bytes(0x99,0),SAMPLE),tx,3,1,true));return;
+            }
+            if(Ddcmp.u(b[0])==0x81&&Ddcmp.u(b[9])==0xff){assertTrue("Save before FINISH",saved);finishSeen=true;}
+            super.write(b);
+        }
+    }
+    @Test public void collectionSavesBeforeFinish()throws Exception{
+        CollectSim s=new CollectSim();
+        Ddcmp.CollectionResult r=new Ddcmp(s,1,x->{}).collectAudit(false,data->{assertArrayEquals(SAMPLE,data);s.saved=true;});
+        assertTrue(r.confirmed);assertTrue(s.finishSeen);assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);
+    }
+    @Test public void collectionStorageFailureNeverFinishes()throws Exception{
+        CollectSim s=new CollectSim();
+        try{new Ddcmp(s,1,x->{}).collectAudit(false,data->{throw new IOException("Disk full");});fail("Expected storage failure");}catch(IOException ex){assertEquals("Disk full",ex.getMessage());}
+        assertFalse(s.finishSeen);assertEquals(Arrays.asList(0xe0,0xe2),s.commands);
+    }
     @Test public void readKnownLength()throws Exception{Sim s=new Sim(false,false,false);assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readAudit());assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);}
     @Test public void readUnknownLength()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,true,false),1,x->{}).readAudit());}
     @Test public void readAlternateLengthOrder()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,false,true),1,x->{}).readAudit());}
