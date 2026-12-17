@@ -114,6 +114,7 @@ public class ProtocolTest {
         try{new Ddcmp(s,1,x->{}).collectAudit(false,data->{throw new IOException("Disk full");});fail("Expected storage failure");}catch(IOException ex){assertEquals("Disk full",ex.getMessage());}
         assertFalse(s.finishSeen);assertEquals(Arrays.asList(0xe0,0xe2),s.commands);
     }
+    @Test public void fastConfigurationFixedReadOnly()throws Exception{Sim s=new Sim(false,false,false);assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readConfigAudit(false));assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);}
     @Test public void readKnownLength()throws Exception{Sim s=new Sim(false,false,false);assertArrayEquals(SAMPLE,new Ddcmp(s,1,x->{}).readAudit());assertEquals(Arrays.asList(0xe0,0xe2,0xff),s.commands);}
     @Test public void readUnknownLength()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,true,false),1,x->{}).readAudit());}
     @Test public void readAlternateLengthOrder()throws Exception{assertArrayEquals(SAMPLE,new Ddcmp(new Sim(false,false,true),1,x->{}).readAudit());}

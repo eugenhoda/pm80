@@ -119,7 +119,7 @@ final class PriceEditor {
    if(!requireRead())return;compactDetail("Tubes A–F");byte[] data=viewData();C2Settings.Tube[] t=C2Settings.tubes(data);
    label(detail,"Current change",14,WHITE);label(detail,C2Settings.inventory(data),28,GREEN);
    if(!C2Settings.currency(data).equals("ALL")){label(detail,"Read an ALL C2 first.",15,WHITE);return;}
-   for(C2Settings.Tube x:t)if(x==null){label(detail,"Tube denominations incomplete.",15,WHITE);return;}
+   for(C2Settings.Tube x:t)if(x==null){label(detail,"Tube denominations incomplete.",15,WHITE);btn(detail,"READ NATIVE TUBE DETAILS",()->nativeReadAction.run(),false);return;}
    int[] current=C2Settings.currentTubeCounts(data),den=new int[6];
    String serial=C2Settings.paymentSerial(data);JSONObject saved=tubeDraft!=null&&serial.equals(tubeDraft.optString("serial"))?tubeDraft:null;
    JSONArray previous=saved==null?null:saved.optJSONArray("tubes");
@@ -208,6 +208,7 @@ final class PriceEditor {
   LinearLayout r1=row(resultsPage);smallTile(r1,"Prices","sliders",()->openPrices());smallTile(r1,"Audit","calendar",()->machinePage());
   LinearLayout r2=row(resultsPage);smallTile(r2,"Tubes","tubes",()->tubePage());smallTile(r2,"Flash","cpu",()->versionPage());
   btn(resultsPage,"WRITE ALL CHANGES",()->reviewWrite(),false);
+  if(C2Settings.tubeCount(viewData())<6)btn(resultsPage,"READ NATIVE CONFIGURATION · LIST 64",()->nativeReadAction.run(),false);
   btn(resultsPage,"READ ANOTHER C2",()->new AlertDialog.Builder(a).setMessage("Replace this session after a successful new read? Pending edits will be discarded.").setNegativeButton("Cancel",null).setPositiveButton("Read",(d,w)->{openPricesAfterRead=false;readPricesAction.run();}).show(),false);
   btn(resultsPage,"CLEAR SESSION",()->new AlertDialog.Builder(a).setMessage("Clear this device and pending changes from RAM? Saved logs and audits are retained.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{resetSession.run();home();show(c2);}).show(),false);
   btn(resultsPage,"Diagnostics / logs",()->show(configMenu),false);show(resultsPage);

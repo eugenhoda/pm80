@@ -126,14 +126,19 @@ public final class Ddcmp {
         try{Thread.sleep(2500);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
     }
     public byte[] readConfigAudit(boolean dynamic)throws IOException{
-        try{
-            if(dynamic)return readAutoAudit();
-            return readAudit();
-        }catch(ReceiveIntegrityException ex){
-            log.accept("Configuration read interrupted by CRC errors · restarting read-only List 2 once");
-            try{Thread.sleep(2500);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
-            pending=new byte[0];rx=tx=0;readWhoSerial="";
-            if(dynamic)return readAutoAudit();
+        if(dynamic){
+            try{return readDynamic(5);}
+            catch(NoStackException|ReceiveIntegrityException ex){log.accept("Fast configuration List 2 recovery · "+ex.getMessage());}
+            pauseBeforeReadRetry();
+            try{return readDynamic(4);}
+            catch(NoStackException|ReceiveIntegrityException ex){log.accept("9600 configuration retry failed · "+ex.getMessage());}
+            pauseBeforeReadRetry();
+            return readAutoAudit();
+        }
+        try{return readAudit();}
+        catch(ReceiveIntegrityException ex){
+            log.accept("Configuration read integrity error · restarting read-only List 2 once");
+            pauseBeforeReadRetry();pending=new byte[0];rx=tx=0;readWhoSerial="";
             return readAudit();
         }
     }
@@ -176,7 +181,7 @@ public final class Ddcmp {
     public void writeConfiguration(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{writeTransfer(payload,dynamic,expectedSerial);finishWrite();}
     private void writeTransfer(byte[] payload,boolean dynamic,String expectedSerial)throws IOException{
         if(payload.length==0||payload.length>=65535)throw new IOException("Invalid configuration length");
-        if(dynamic){try{connectDynamic(5);}catch(NoStackException ex){link.rate(2400);pending=new byte[0];rx=tx=0;stack(0,10);}}else stack(0,10);
+        if(dynamic){try{connectDynamic(5);}catch(NoStackException ex){pauseBeforeReadRetry();link.rate(2400);pending=new byte[0];rx=tx=0;stack(0,10);}}else stack(0,10);
         Frame ident=command(who(),0xE0);
         if(expectedSerial!=null){
             if(ident.body.length<15)throw new IOException("Cannot verify target serial");
@@ -219,9 +224,7 @@ public final class Ddcmp {
         log.accept("E1 accepted · unchanged access codes and serial");
         finishWrite();
         try{Thread.sleep(2500);}catch(InterruptedException ex){Thread.currentThread().interrupt();throw new InterruptedIOException("Cancelled");}
-        Ddcmp reader=new Ddcmp(link,addr,log);byte[] after;
-        if(dynamic){link.rate(2400);try{after=reader.readDynamic(5);}catch(NoStackException ex){link.rate(2400);reader=new Ddcmp(link,addr,log);after=reader.readAudit();}}
-        else after=reader.readAudit();
+        Ddcmp reader=new Ddcmp(link,addr,log);byte[] after=reader.readConfigAudit(dynamic);
         if(!serial.equals(reader.readWhoSerial()))throw new IOException("Clock readback identity differs");
         return after;
     }
